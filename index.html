@@ -1,4 +1,6 @@
 
+
+
 <!DOCTYPE html>
 <html lang="fa" dir="rtl">
 <head>
@@ -12,11 +14,11 @@
   <link rel="stylesheet" href="src/styles/navigation.css">
 </head>
 
-  
 <body>
 
   <main class="home-screen">
 
+    <!-- Background video -->
     <video class="background-video"
            autoplay
            muted
@@ -28,66 +30,107 @@
 
     <div class="video-overlay"></div>
 
+    <!-- Main logo -->
+    <a href="./index.html"
+       class="site-logo"
+       aria-label="Mehrdad Moshtaqi - Home">
+
+      <img src="public/images/logo.png"
+           alt="Mehrdad Moshtaqi Logo"
+           width="56"
+           height="56">
+    </a>
+
+    <!-- Home title -->
     <section class="home-content">
       <h1>MEHRDAD MOSHTAQI</h1>
       <p></p>
     </section>
 
-    
-<nav class="side-controls">
+    <!-- Navigation -->
+    <nav class="side-controls">
 
-  <!-- Home controls -->
-  <div class="glass-panel" id="homeControls">
-    <button class="control-button" id="menuButton" aria-label="Menu">
-      <span>☰</span>
-    </button>
+      <!-- Menu button -->
+      <div class="glass-panel" id="homeControls">
 
-    <button class="control-button" id="homeButton" aria-label="Home">
-      <span>⌂</span>
-    </button>
-  </div>
+        <button class="control-button"
+                id="menuButton"
+                aria-label="Menu">
+          <span>☰</span>
+        </button>
 
-  <!-- Language button -->
-  <button class="language-button" id="languageButton">
-    EN
-  </button>
+      </div>
 
-  <!-- Expanded menu -->
-  <div class="menu-panel" id="menuPanel" hidden>
+      <!-- Language button -->
+      <button class="language-button"
+              id="languageButton">
+        EN
+      </button>
 
-    <!-- Main sections -->
-    <div id="mainMenu">
-      <button class="menu-section" data-section="memorial">یادمان</button>
-      <button class="menu-section" data-section="arts">هنر</button>
-      <button class="menu-section" data-section="aturpat">آتورپات</button>
-      <button class="menu-section" data-section="connections">پیوست‌ها</button>
-    </div>
+      <!-- Expanded menu -->
+      <div class="menu-panel"
+           id="menuPanel"
+           hidden>
 
-    <!-- Subcategory cards -->
-    <div class="menu-grid" id="menuGrid" hidden>
+        <!-- Main sections -->
+        <div id="mainMenu">
 
-      <a class="menu-card" href="#" data-page="1">
-        <span class="menu-card-title"></span>
-      </a>
+          <button class="menu-section"
+                  data-section="memorial">
+            یادمان
+          </button>
 
-      <a class="menu-card" href="#" data-page="2">
-        <span class="menu-card-title"></span>
-      </a>
+          <button class="menu-section"
+                  data-section="arts">
+            هنر
+          </button>
 
-      <a class="menu-card" href="#" data-page="3">
-        <span class="menu-card-title"></span>
-      </a>
+          <button class="menu-section"
+                  data-section="aturpat">
+            آتورپات
+          </button>
 
-      <a class="menu-card" href="#" data-page="4">
-        <span class="menu-card-title"></span>
-      </a>
+          <button class="menu-section"
+                  data-section="connections">
+            پیوست‌ها
+          </button>
 
-    </div>
+        </div>
 
-  </div>
+        <!-- Subcategory cards -->
+        <div class="menu-grid"
+             id="menuGrid"
+             hidden>
 
-</nav>
+          <a class="menu-card"
+             href="#"
+             data-page="1">
+            <span class="menu-card-title"></span>
+          </a>
 
+          <a class="menu-card"
+             href="#"
+             data-page="2">
+            <span class="menu-card-title"></span>
+          </a>
+
+          <a class="menu-card"
+             href="#"
+             data-page="3">
+            <span class="menu-card-title"></span>
+          </a>
+
+          <a class="menu-card"
+             href="#"
+             data-page="4">
+            <span class="menu-card-title"></span>
+          </a>
+
+        </div>
+
+      </div>
+
+    </nav>
 
   </main>
 
@@ -95,4 +138,3 @@
 
 </body>
 </html>
-
