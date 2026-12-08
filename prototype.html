@@ -1,1 +1,895 @@
 
+
+
+
+
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#dce5eb">
+
+  <title>Mehrdad Moshtaqi — Prototype</title>
+
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html {
+      scroll-behavior: smooth;
+    }
+
+    body {
+      min-height: 100%;
+      font-family: Arial, sans-serif;
+      overflow-x: hidden;
+      background: #dce5eb;
+      color: white;
+    }
+
+    /* Background video */
+
+    .winter-background {
+      position: fixed;
+      inset: 0;
+      z-index: -2;
+      overflow: hidden;
+      background: #dce5eb;
+    }
+
+    .winter-background video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    .winter-overlay {
+      position: absolute;
+      inset: 0;
+      background: rgba(215, 227, 236, 0.13);
+      pointer-events: none;
+    }
+
+    /* Header */
+
+    .site-header {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      z-index: 20;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 22px 30px;
+      pointer-events: none;
+    }
+
+    .site-logo,
+    .header-controls {
+      pointer-events: auto;
+    }
+
+    .site-logo {
+      display: block;
+      width: clamp(46px, 5vw, 66px);
+      aspect-ratio: 1;
+    }
+
+    .site-logo img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+    }
+
+    .header-controls {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .header-button {
+      border: 1px solid rgba(255,255,255,0.65);
+      background: rgba(255,255,255,0.16);
+      color: white;
+      padding: 10px 15px;
+      border-radius: 30px;
+      font-size: 14px;
+      cursor: pointer;
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+    }
+
+    .back-button[hidden] {
+      display: none;
+    }
+
+    /* Home hero */
+
+    .home-hero {
+      min-height: 100svh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+    }
+
+    .scroll-indicator {
+      position: absolute;
+      bottom: 30px;
+      left: 50%;
+      transform: translateX(-50%);
+      color: rgba(255,255,255,0.9);
+      font-size: 13px;
+      letter-spacing: 2px;
+      text-align: center;
+      text-shadow: 0 1px 8px rgba(0,0,0,0.4);
+      animation: indicatorMove 2s ease-in-out infinite;
+    }
+
+    .scroll-indicator span {
+      display: block;
+      font-size: 25px;
+      margin-top: 7px;
+    }
+
+    @keyframes indicatorMove {
+      0%, 100% { transform: translate(-50%, 0); }
+      50% { transform: translate(-50%, 8px); }
+    }
+
+    /* Carousel section */
+
+    .gallery-section {
+      min-height: 100svh;
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 100px 20px 70px;
+      overflow: hidden;
+      perspective: 1300px;
+    }
+
+    .gallery-section::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: rgba(225, 235, 242, 0.10);
+      pointer-events: none;
+    }
+
+    .carousel-area {
+      width: 100%;
+      height: min(76svh, 650px);
+      min-height: 360px;
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      perspective: 1300px;
+      touch-action: pan-y;
+      cursor: grab;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    .carousel-area.dragging {
+      cursor: grabbing;
+    }
+
+    .carousel-ring {
+      width: 0;
+      height: 0;
+      position: absolute;
+      transform-style: preserve-3d;
+      will-change: transform;
+    }
+
+    .glass-card {
+      position: absolute;
+      width: clamp(210px, 25vw, 340px);
+      aspect-ratio: 1 / 1;
+      left: 0;
+      top: 0;
+      margin-left: calc(clamp(210px, 25vw, 340px) / -2);
+      margin-top: calc(clamp(210px, 25vw, 340px) / -2);
+      transform-style: preserve-3d;
+      backface-visibility: visible;
+      cursor: pointer;
+      transition:
+        scale 350ms ease,
+        opacity 350ms ease;
+    }
+
+    .glass-card.is-front {
+      scale: 1.12;
+      opacity: 1;
+      z-index: 5;
+    }
+
+    .glass-card.is-side {
+      scale: 0.76;
+      opacity: 0.82;
+    }
+
+    .glass-card.is-back {
+      scale: 0.65;
+      opacity: 0.42;
+    }
+
+    .glass-card img {
+      display: block;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      aspect-ratio: 1 / 1;
+      pointer-events: none;
+      -webkit-user-drag: none;
+    }
+
+    /* Glass reflection */
+
+    .glass-surface {
+      position: absolute;
+      inset: 0;
+      border: 1px solid rgba(255,255,255,0.30);
+      box-shadow:
+        inset 0 0 12px rgba(255,255,255,0.08),
+        0 0 8px rgba(255,255,255,0.08);
+      pointer-events: none;
+    }
+
+    .glass-surface::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background:
+        linear-gradient(
+          125deg,
+          rgba(255,255,255,0.12),
+          transparent 18%,
+          transparent 80%,
+          rgba(255,255,255,0.08)
+        );
+    }
+
+    /* Card title */
+
+    .card-title {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 15px;
+      color: white;
+      font-size: clamp(19px, 2.2vw, 30px);
+      font-weight: 400;
+      text-shadow:
+        0 2px 8px rgba(0,0,0,0.65),
+        0 0 18px rgba(0,0,0,0.3);
+      pointer-events: none;
+    }
+
+    /* Gallery hint */
+
+    .gallery-hint {
+      position: absolute;
+      bottom: 32px;
+      left: 50%;
+      transform: translateX(-50%);
+      text-align: center;
+      color: white;
+      font-size: 13px;
+      text-shadow: 0 1px 7px rgba(0,0,0,0.45);
+      white-space: nowrap;
+    }
+
+    /* Internal page */
+
+    .internal-page {
+      position: fixed;
+      inset: 0;
+      z-index: 15;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #dfe5e8;
+      opacity: 0;
+      visibility: hidden;
+      transition:
+        opacity 900ms ease,
+        visibility 900ms ease;
+    }
+
+    .internal-page.active {
+      opacity: 1;
+      visibility: visible;
+    }
+
+    .internal-image {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      opacity: 0;
+      transition: opacity 900ms ease;
+    }
+
+    .internal-image.ready {
+      opacity: 1;
+    }
+
+    .internal-placeholder {
+      position: relative;
+      z-index: 2;
+      color: #555;
+      text-align: center;
+      padding: 25px;
+      line-height: 2;
+    }
+
+    .internal-placeholder h1 {
+      font-size: 28px;
+      font-weight: 400;
+    }
+
+    .internal-placeholder p {
+      font-size: 13px;
+    }
+
+    /* Entry transition */
+
+    .entry-cover {
+      position: fixed;
+      z-index: 30;
+      width: 1px;
+      height: 1px;
+      left: 50%;
+      top: 50%;
+      background: #dfe5e8;
+      border-radius: 0;
+      opacity: 0;
+      pointer-events: none;
+      transform: translate(-50%, -50%) scale(0);
+    }
+
+    .entry-cover.active {
+      animation: expandCover 1100ms ease-in-out forwards;
+    }
+
+    @keyframes expandCover {
+      0% {
+        width: min(65vw, 340px);
+        aspect-ratio: 1;
+        height: auto;
+        opacity: 1;
+        transform: translate(-50%, -50%) scale(1);
+      }
+
+      65% {
+        width: 150vw;
+        height: 150vw;
+        opacity: 1;
+        transform: translate(-50%, -50%) scale(1.4);
+      }
+
+      100% {
+        width: 180vw;
+        height: 180vw;
+        opacity: 1;
+        transform: translate(-50%, -50%) scale(1.7);
+      }
+    }
+
+    @media (max-width: 700px) {
+      .site-header {
+        padding: 17px 18px;
+      }
+
+      .site-logo {
+        width: 48px;
+      }
+
+      .gallery-section {
+        padding: 85px 10px 55px;
+      }
+
+      .carousel-area {
+        height: 68svh;
+        min-height: 330px;
+      }
+
+      .glass-card {
+        width: clamp(190px, 58vw, 270px);
+        margin-left: calc(clamp(190px, 58vw, 270px) / -2);
+        margin-top: calc(clamp(190px, 58vw, 270px) / -2);
+      }
+
+      .gallery-hint {
+        bottom: 20px;
+        font-size: 12px;
+      }
+
+      .scroll-indicator {
+        bottom: 25px;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *,
+      *::before,
+      *::after {
+        scroll-behavior: auto !important;
+        animation-duration: 0.01ms !important;
+        transition-duration: 0.01ms !important;
+      }
+    }
+  </style>
+</head>
+
+<body>
+
+  <!-- Continuous winter background -->
+
+  <div class="winter-background">
+    <video autoplay muted loop playsinline>
+      <source src="public/videos/winter/blizzard.mp4" type="video/mp4">
+    </video>
+    <div class="winter-overlay"></div>
+  </div>
+
+  <!-- Header -->
+
+  <header class="site-header">
+
+    <a class="site-logo" href="./prototype.html" aria-label="Home">
+      <img src="public/images/logo.png" alt="Mehrdad Moshtaqi">
+    </a>
+
+    <div class="header-controls">
+
+      <button
+        class="header-button back-button"
+        id="backButton"
+        hidden
+        type="button"
+        aria-label="Back">
+        ←
+      </button>
+
+      <button
+        class="header-button"
+        id="languageButton"
+        type="button">
+        EN
+      </button>
+
+    </div>
+
+  </header>
+
+  <!-- Home hero -->
+
+  <main id="homePage">
+
+    <section class="home-hero">
+
+      <div class="scroll-indicator" id="scrollIndicator">
+        SCROLL
+        <span>↓</span>
+      </div>
+
+    </section>
+
+    <!-- Glass carousel -->
+
+    <section class="gallery-section" id="gallerySection">
+
+      <div class="carousel-area" id="carouselArea">
+
+        <div class="carousel-ring" id="carouselRing">
+
+          <button class="glass-card" data-index="0" type="button">
+            <img
+              src="public/images/menu/memorial/card-1/cover.jpg"
+              alt="Memorial"
+              draggable="false">
+            <div class="glass-surface"></div>
+            <span class="card-title" data-fa="یادمان" data-en="Memorial">
+              یادمان
+            </span>
+          </button>
+
+          <button class="glass-card" data-index="1" type="button">
+            <img
+              src="public/images/menu/arts/card-1/cover.jpg"
+              alt="Arts"
+              draggable="false">
+            <div class="glass-surface"></div>
+            <span class="card-title" data-fa="هنرها" data-en="Arts">
+              هنرها
+            </span>
+          </button>
+
+          <button class="glass-card" data-index="2" type="button">
+            <img
+              src="public/images/menu/aturpat/card-1/cover.jpg"
+              alt="Aturpat"
+              draggable="false">
+            <div class="glass-surface"></div>
+            <span class="card-title" data-fa="آتورپات" data-en="Āturpāt">
+              آتورپات
+            </span>
+          </button>
+
+          <button class="glass-card" data-index="3" type="button">
+            <img
+              src="public/images/menu/extensions/card-1/cover.jpg"
+              alt="Extensions"
+              draggable="false">
+            <div class="glass-surface"></div>
+            <span class="card-title" data-fa="پیوست‌ها" data-en="Extensions">
+              پیوست‌ها
+            </span>
+          </button>
+
+        </div>
+
+      </div>
+
+      <div class="gallery-hint" id="galleryHint">
+        برای چرخاندن قاب‌ها بکشید
+      </div>
+
+    </section>
+
+  </main>
+
+  <!-- Internal page prototype -->
+
+  <section class="internal-page" id="internalPage">
+
+    <img class="internal-image" id="internalImage" alt="">
+
+    <div class="internal-placeholder" id="internalPlaceholder">
+      <h1 id="internalTitle"></h1>
+      <p>تصویر پس‌زمینهٔ این صفحه بعداً اضافه خواهد شد.</p>
+    </div>
+
+  </section>
+
+  <div class="entry-cover" id="entryCover"></div>
+
+  <script>
+    document.addEventListener("DOMContentLoaded", () => {
+
+      const ring = document.getElementById("carouselRing");
+      const area = document.getElementById("carouselArea");
+      const cards = [...document.querySelectorAll(".glass-card")];
+
+      const languageButton =
+        document.getElementById("languageButton");
+
+      const backButton =
+        document.getElementById("backButton");
+
+      const internalPage =
+        document.getElementById("internalPage");
+
+      const internalTitle =
+        document.getElementById("internalTitle");
+
+      const internalImage =
+        document.getElementById("internalImage");
+
+      const internalPlaceholder =
+        document.getElementById("internalPlaceholder");
+
+      const entryCover =
+        document.getElementById("entryCover");
+
+      const gallerySection =
+        document.getElementById("gallerySection");
+
+      const scrollIndicator =
+        document.getElementById("scrollIndicator");
+
+      let language =
+        localStorage.getItem("siteLanguage") || "fa";
+
+      let rotation = 0;
+      let radius = 390;
+
+      let dragging = false;
+      let startX = 0;
+      let lastX = 0;
+      let moved = false;
+      let activeCategory = null;
+
+      const categories = [
+        {
+          id: "memorial",
+          fa: "یادمان",
+          en: "Memorial"
+        },
+        {
+          id: "arts",
+          fa: "هنرها",
+          en: "Arts"
+        },
+        {
+          id: "aturpat",
+          fa: "آتورپات",
+          en: "Āturpāt"
+        },
+        {
+          id: "extensions",
+          fa: "پیوست‌ها",
+          en: "Extensions"
+        }
+      ];
+
+      function updateLanguage() {
+
+        document.documentElement.lang = language;
+
+        document.documentElement.dir =
+          language === "fa" ? "rtl" : "ltr";
+
+        languageButton.textContent =
+          language === "fa" ? "EN" : "FA";
+
+        document.querySelectorAll(".card-title").forEach(title => {
+          title.textContent =
+            title.dataset[language];
+        });
+
+        if (language === "fa") {
+          document.getElementById("galleryHint").textContent =
+            "برای چرخاندن قاب‌ها بکشید";
+        } else {
+          document.getElementById("galleryHint").textContent =
+            "Drag to rotate";
+        }
+
+        if (activeCategory !== null) {
+          internalTitle.textContent =
+            categories[activeCategory][language];
+        }
+      }
+
+      function calculateRadius() {
+
+        if (window.innerWidth <= 700) {
+          radius = Math.max(255, window.innerWidth * 0.75);
+        } else {
+          radius = Math.max(390, window.innerWidth * 0.34);
+        }
+
+        positionCards();
+      }
+
+      function positionCards() {
+
+        ring.style.transform =
+          `translateZ(${-radius}px) rotateY(${rotation}deg)`;
+
+        cards.forEach((card, index) => {
+
+          const angle = index * 90;
+
+          card.style.transform =
+            `rotateY(${angle}deg) translateZ(${radius}px)`;
+
+          let difference =
+            ((angle + rotation) % 360 + 360) % 360;
+
+          if (difference > 180) {
+            difference = 360 - difference;
+          }
+
+          card.classList.remove(
+            "is-front",
+            "is-side",
+            "is-back"
+          );
+
+          if (difference < 35) {
+            card.classList.add("is-front");
+          } else if (difference < 125) {
+            card.classList.add("is-side");
+          } else {
+            card.classList.add("is-back");
+          }
+
+        });
+      }
+
+      function pointerDown(event) {
+
+        if (activeCategory !== null) return;
+
+        dragging = true;
+        moved = false;
+
+        startX = event.clientX;
+        lastX = event.clientX;
+
+        area.classList.add("dragging");
+
+        area.setPointerCapture(event.pointerId);
+      }
+
+      function pointerMove(event) {
+
+        if (!dragging) return;
+
+        const currentX = event.clientX;
+        const delta = currentX - lastX;
+
+        if (Math.abs(currentX - startX) > 5) {
+          moved = true;
+        }
+
+        rotation += delta * 0.45;
+        lastX = currentX;
+
+        positionCards();
+      }
+
+      function pointerUp() {
+
+        dragging = false;
+        area.classList.remove("dragging");
+
+      }
+
+      function openCategory(index) {
+
+        if (dragging || moved) return;
+
+        activeCategory = index;
+
+        const category = categories[index];
+
+        internalTitle.textContent =
+          category[language];
+
+        internalImage.classList.remove("ready");
+        internalImage.removeAttribute("src");
+
+        internalPlaceholder.style.display = "block";
+
+        const wideImage =
+          `public/images/sections/${category.id}/desktop.jpg`;
+
+        const mobileImage =
+          `public/images/sections/${category.id}/mobile.jpg`;
+
+        const imagePath =
+          window.innerWidth <= 700
+            ? mobileImage
+            : wideImage;
+
+        internalImage.onload = () => {
+          internalImage.classList.add("ready");
+          internalPlaceholder.style.display = "none";
+        };
+
+        internalImage.onerror = () => {
+          internalImage.classList.remove("ready");
+          internalPlaceholder.style.display = "block";
+        };
+
+        internalImage.src = imagePath;
+
+        entryCover.classList.remove("active");
+        void entryCover.offsetWidth;
+        entryCover.classList.add("active");
+
+        setTimeout(() => {
+
+          internalPage.classList.add("active");
+
+          backButton.hidden = false;
+
+          languageButton.hidden = true;
+
+          document.body.style.overflow = "hidden";
+
+        }, 650);
+
+        setTimeout(() => {
+          entryCover.classList.remove("active");
+        }, 1200);
+
+      }
+
+      function closeCategory() {
+
+        internalPage.classList.remove("active");
+
+        backButton.hidden = true;
+        languageButton.hidden = false;
+
+        activeCategory = null;
+
+        document.body.style.overflow = "";
+
+        setTimeout(() => {
+          internalImage.removeAttribute("src");
+        }, 900);
+
+      }
+
+      area.addEventListener("pointerdown", pointerDown);
+
+      area.addEventListener("pointermove", pointerMove);
+
+      area.addEventListener("pointerup", pointerUp);
+
+      area.addEventListener("pointercancel", pointerUp);
+
+      cards.forEach((card, index) => {
+
+        card.addEventListener("click", () => {
+
+          if (moved) {
+            moved = false;
+            return;
+          }
+
+          openCategory(index);
+
+        });
+
+      });
+
+      languageButton.addEventListener("click", () => {
+
+        language = language === "fa" ? "en" : "fa";
+
+        localStorage.setItem("siteLanguage", language);
+
+        updateLanguage();
+
+      });
+
+      backButton.addEventListener("click", closeCategory);
+
+      document.querySelector(".site-logo").addEventListener(
+        "click",
+        event => {
+
+          event.preventDefault();
+
+          if (activeCategory !== null) {
+            closeCategory();
+          } else {
+            window.scrollTo({
+              top: 0,
+              behavior: "smooth"
+            });
+          }
+
+        }
+      );
+
+      window.addEventListener("resize", calculateRadius);
+
+      calculateRadius();
+      updateLanguage();
+
+    });
+  </script>
+
+</body>
+</html>
