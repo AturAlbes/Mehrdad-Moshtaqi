@@ -1,28 +1,51 @@
 
 
 
+
+
 {
   "season": "summer",
+  "availableVersions": ["01", "02", "03", "04", "05", "06", "07", "08", "09", "10"],
   "home": {
     "heroVideo": {
-      "activeVersion": "01",
-      "filePattern": "public/videos/summer/home-hero-{version}.mp4",
-      "versions": ["01", "02", "03", "04", "05", "06", "07", "08", "09", "10"]
+      "day": {
+        "activeVersion": "01",
+        "filePattern": "public/videos/summer/home-hero-day-{version}.mp4"
+      },
+      "night": {
+        "activeVersion": "01",
+        "filePattern": "public/videos/summer/home-hero-night-{version}.mp4"
+      }
     },
     "continuationImage": {
-      "activeVersion": "01",
-      "filePattern": "public/images/summer/home-continuation-{version}.jpg",
-      "versions": ["01", "02", "03", "04", "05", "06", "07", "08", "09", "10"]
+      "day": {
+        "activeVersion": "01",
+        "filePattern": "public/images/summer/home-continuation-day-{version}.jpg"
+      },
+      "night": {
+        "activeVersion": "01",
+        "filePattern": "public/images/summer/home-continuation-night-{version}.jpg"
+      }
     },
     "music": {
-      "activeVersion": "01",
-      "filePattern": "public/music/summer/home-music-{version}.mp3",
-      "versions": ["01", "02", "03", "04", "05", "06", "07", "08", "09", "10"]
+      "day": {
+        "activeVersion": "01",
+        "filePattern": "public/music/summer/home-music-day-{version}.mp3"
+      },
+      "night": {
+        "activeVersion": "01",
+        "filePattern": "public/music/summer/home-music-night-{version}.mp3"
+      }
     },
     "sounds": {
-      "activeVersion": "01",
-      "filePattern": "public/sounds/summer/home-ambience-{version}.mp3",
-      "versions": ["01", "02", "03", "04", "05", "06", "07", "08", "09", "10"]
+      "day": {
+        "activeVersion": "01",
+        "filePattern": "public/sounds/summer/home-ambience-day-{version}.mp3"
+      },
+      "night": {
+        "activeVersion": "01",
+        "filePattern": "public/sounds/summer/home-ambience-night-{version}.mp3"
+      }
     }
   },
   "otherMedia": {
