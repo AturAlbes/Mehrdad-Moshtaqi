@@ -2,6 +2,7 @@
 
 
 
+
 /*
   Mehrdad Moshtaqi Website
   Environment Engine
@@ -40,7 +41,6 @@
   let isChecking = false;
 
   let systemThemeQuery = null;
-
   let manualTheme = null;
 
   // ==========================================
@@ -206,7 +206,7 @@
 
     if (!response.ok) {
       throw new Error(
-        "Could not load astronomical data."
+        "Could not load astronomical data for " + year
       );
     }
 
@@ -217,7 +217,7 @@
       !Array.isArray(result.data)
     ) {
       throw new Error(
-        "Invalid astronomical response."
+        "Invalid astronomical response for " + year
       );
     }
 
@@ -286,6 +286,13 @@
     }
 
     astronomicalEvents = newEvents;
+
+    console.info(
+      "[Environment] Astronomical data updated:",
+      year - 1,
+      year,
+      year + 1
+    );
   }
 
   // ==========================================
@@ -375,7 +382,18 @@
           event => event.year === year
         );
 
-      if (!hasCurrentYearData) {
+      const hasNextYearData =
+        astronomicalEvents.some(
+          event => event.year === year + 1
+        );
+
+      // Check both current and next year.
+      // Refresh when either year is missing.
+
+      if (
+        !hasCurrentYearData ||
+        !hasNextYearData
+      ) {
         await refreshAstronomicalEvents();
       }
 
@@ -390,6 +408,8 @@
         "[Environment] Season error:",
         error
       );
+
+      clearTimeout(seasonTimer);
 
       seasonTimer = setTimeout(
         checkEnvironment,
