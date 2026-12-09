@@ -1,22 +1,17 @@
 
 
 
-
-
 <!DOCTYPE html>
 <html lang="fa" dir="rtl">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="theme-color" content="#dce5eb">
-
-  <title>Mehrdad Moshtaqi — Prototype</title>
+  <meta name="theme-color" content="#dce5e9">
+  <title>Mehrdad Moshtaqi</title>
 
   <style>
     * {
       box-sizing: border-box;
-      margin: 0;
-      padding: 0;
     }
 
     html {
@@ -24,412 +19,303 @@
     }
 
     body {
-      min-height: 100%;
+      margin: 0;
       font-family: Arial, sans-serif;
-      overflow-x: hidden;
-      background: #dce5eb;
       color: white;
+      background: #dce5e9;
+      overflow-x: hidden;
     }
 
-    /* Background video */
-
-    .winter-background {
-      position: fixed;
-      inset: 0;
-      z-index: -2;
-      overflow: hidden;
-      background: #dce5eb;
-    }
-
-    .winter-background video {
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-    }
-
-    .winter-overlay {
-      position: absolute;
-      inset: 0;
-      background: rgba(215, 227, 236, 0.13);
-      pointer-events: none;
+    button {
+      font: inherit;
     }
 
     /* Header */
 
     .site-header {
       position: fixed;
+      z-index: 20;
       top: 0;
       left: 0;
-      right: 0;
-      z-index: 20;
+      width: 100%;
+      height: 66px;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 22px 30px;
-      pointer-events: none;
+      padding: 10px 22px;
+      background: rgba(30, 43, 51, 0.12);
+      backdrop-filter: blur(5px);
     }
 
-    .site-logo,
-    .header-controls {
-      pointer-events: auto;
-    }
-
-    .site-logo {
-      display: block;
-      width: clamp(46px, 5vw, 66px);
-      aspect-ratio: 1;
-    }
-
-    .site-logo img {
-      width: 100%;
-      height: 100%;
-      object-fit: contain;
-    }
-
-    .header-controls {
+    .header-side {
       display: flex;
       align-items: center;
-      gap: 12px;
+      gap: 14px;
     }
 
-    .header-button {
-      border: 1px solid rgba(255,255,255,0.65);
-      background: rgba(255,255,255,0.16);
-      color: white;
-      padding: 10px 15px;
-      border-radius: 30px;
-      font-size: 14px;
+    .logo {
+      display: block;
+      width: 38px;
+      height: 38px;
+      object-fit: contain;
       cursor: pointer;
-      backdrop-filter: blur(8px);
-      -webkit-backdrop-filter: blur(8px);
     }
 
-    .back-button[hidden] {
+    .language-button,
+    .back-button {
+      border: 1px solid rgba(255,255,255,0.55);
+      background: rgba(255,255,255,0.12);
+      color: white;
+      border-radius: 30px;
+      padding: 7px 13px;
+      cursor: pointer;
+      font-size: 12px;
+    }
+
+    .back-button {
       display: none;
+      font-size: 20px;
+      padding: 3px 12px 6px;
     }
 
-    /* Home hero */
+    /* Home video */
 
     .home-hero {
-      min-height: 100svh;
-      display: flex;
-      align-items: center;
-      justify-content: center;
       position: relative;
+      height: 100svh;
+      min-height: 550px;
+      overflow: hidden;
+      background: #aab9c1;
+    }
+
+    .hero-video {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: center;
+    }
+
+    .hero-caption {
+      position: absolute;
+      bottom: 30px;
+      left: 0;
+      width: 100%;
+      text-align: center;
+      font-size: 12px;
+      color: rgba(255,255,255,0.85);
+      letter-spacing: 2px;
     }
 
     .scroll-indicator {
-      position: absolute;
-      bottom: 30px;
-      left: 50%;
-      transform: translateX(-50%);
-      color: rgba(255,255,255,0.9);
-      font-size: 13px;
-      letter-spacing: 2px;
-      text-align: center;
-      text-shadow: 0 1px 8px rgba(0,0,0,0.4);
-      animation: indicatorMove 2s ease-in-out infinite;
-    }
-
-    .scroll-indicator span {
       display: block;
-      font-size: 25px;
-      margin-top: 7px;
+      margin-top: 8px;
+      font-size: 20px;
     }
 
-    @keyframes indicatorMove {
-      0%, 100% { transform: translate(-50%, 0); }
-      50% { transform: translate(-50%, 8px); }
-    }
-
-    /* Carousel section */
+    /* Snow continuation */
 
     .gallery-section {
+      position: relative;
       min-height: 100svh;
-      position: relative;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 100px 20px 70px;
+      padding: 100px 0 70px;
       overflow: hidden;
-      perspective: 1300px;
+
+      background-color: #cbd9df;
+      background-image:
+        linear-gradient(
+          to bottom,
+          rgba(205,219,226,0.12),
+          rgba(205,219,226,0.18)
+        ),
+        url("public/images/backgrounds/snow-continuation.jpg");
+
+      background-position: center;
+      background-size: cover;
+      background-repeat: no-repeat;
     }
 
-    .gallery-section::before {
-      content: "";
-      position: absolute;
-      inset: 0;
-      background: rgba(225, 235, 242, 0.10);
-      pointer-events: none;
-    }
-
-    .carousel-area {
-      width: 100%;
-      height: min(76svh, 650px);
-      min-height: 360px;
+    .gallery-stage {
       position: relative;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      perspective: 1300px;
+      width: 100%;
+      height: min(650px, 75svh);
+      min-height: 390px;
+      perspective: 1200px;
+      perspective-origin: 50% 50%;
       touch-action: pan-y;
-      cursor: grab;
       user-select: none;
       -webkit-user-select: none;
     }
 
-    .carousel-area.dragging {
+    .carousel-card {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+
+      width: clamp(190px, 25vw, 310px);
+      aspect-ratio: 1 / 1;
+
+      padding: 0;
+      margin: 0;
+      border: 1px solid rgba(255,255,255,0.55);
+      border-radius: 2px;
+
+      background: transparent;
+      color: white;
+      appearance: none;
+      -webkit-appearance: none;
+
+      overflow: hidden;
+      cursor: grab;
+
+      transform-style: preserve-3d;
+      transform-origin: center center;
+
+      transition:
+        transform 420ms cubic-bezier(.2,.7,.2,1),
+        opacity 420ms ease,
+        border-color 420ms ease;
+
+      will-change: transform;
+      backface-visibility: visible;
+    }
+
+    .carousel-card:active {
       cursor: grabbing;
     }
 
-    .carousel-ring {
-      width: 0;
-      height: 0;
+    /* The image remains clear; glass is a separate subtle layer */
+
+    .card-image {
       position: absolute;
-      transform-style: preserve-3d;
-      will-change: transform;
-    }
-
-    .glass-card {
-      position: absolute;
-      width: clamp(210px, 25vw, 340px);
-      aspect-ratio: 1 / 1;
-      left: 0;
-      top: 0;
-      margin-left: calc(clamp(210px, 25vw, 340px) / -2);
-      margin-top: calc(clamp(210px, 25vw, 340px) / -2);
-      transform-style: preserve-3d;
-      backface-visibility: visible;
-      cursor: pointer;
-      transition:
-        scale 350ms ease,
-        opacity 350ms ease;
-    }
-
-    .glass-card.is-front {
-      scale: 1.12;
-      opacity: 1;
-      z-index: 5;
-    }
-
-    .glass-card.is-side {
-      scale: 0.76;
-      opacity: 0.82;
-    }
-
-    .glass-card.is-back {
-      scale: 0.65;
-      opacity: 0.42;
-    }
-
-    .glass-card img {
-      display: block;
+      inset: 0;
       width: 100%;
       height: 100%;
+      display: block;
       object-fit: cover;
-      aspect-ratio: 1 / 1;
       pointer-events: none;
-      -webkit-user-drag: none;
     }
-
-    /* Glass reflection */
 
     .glass-surface {
       position: absolute;
       inset: 0;
-      border: 1px solid rgba(255,255,255,0.30);
-      box-shadow:
-        inset 0 0 12px rgba(255,255,255,0.08),
-        0 0 8px rgba(255,255,255,0.08);
       pointer-events: none;
-    }
-
-    .glass-surface::after {
-      content: "";
-      position: absolute;
-      inset: 0;
       background:
         linear-gradient(
-          125deg,
-          rgba(255,255,255,0.12),
-          transparent 18%,
-          transparent 80%,
-          rgba(255,255,255,0.08)
+          135deg,
+          rgba(255,255,255,0.10),
+          rgba(255,255,255,0.015) 35%,
+          rgba(255,255,255,0.035) 70%,
+          rgba(255,255,255,0.10)
         );
-    }
 
-    /* Card title */
+      border: 1px solid rgba(255,255,255,0.30);
+      box-shadow:
+        inset 0 0 12px rgba(255,255,255,0.07),
+        0 0 5px rgba(255,255,255,0.10);
+    }
 
     .card-title {
       position: absolute;
       inset: 0;
       display: flex;
-      align-items: center;
       justify-content: center;
-      text-align: center;
+      align-items: center;
       padding: 15px;
-      color: white;
-      font-size: clamp(19px, 2.2vw, 30px);
-      font-weight: 400;
-      text-shadow:
-        0 2px 8px rgba(0,0,0,0.65),
-        0 0 18px rgba(0,0,0,0.3);
+      text-align: center;
+      font-size: clamp(15px, 2vw, 23px);
+      font-weight: normal;
+      text-shadow: 0 1px 8px rgba(0,0,0,0.45);
       pointer-events: none;
     }
 
-    /* Gallery hint */
+    /* Internal category page */
 
-    .gallery-hint {
-      position: absolute;
-      bottom: 32px;
-      left: 50%;
-      transform: translateX(-50%);
-      text-align: center;
-      color: white;
-      font-size: 13px;
-      text-shadow: 0 1px 7px rgba(0,0,0,0.45);
-      white-space: nowrap;
+    .category-page {
+      display: none;
+      position: relative;
+      min-height: 100svh;
+      padding-top: 66px;
+      overflow: hidden;
+      background: #aebfc8;
     }
 
-    /* Internal page */
-
-    .internal-page {
-      position: fixed;
-      inset: 0;
-      z-index: 15;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      background: #dfe5e8;
-      opacity: 0;
-      visibility: hidden;
-      transition:
-        opacity 900ms ease,
-        visibility 900ms ease;
-    }
-
-    .internal-page.active {
-      opacity: 1;
-      visibility: visible;
-    }
-
-    .internal-image {
+    .category-background {
       position: absolute;
       inset: 0;
       width: 100%;
       height: 100%;
       object-fit: cover;
-      opacity: 0;
-      transition: opacity 900ms ease;
+      z-index: 0;
     }
 
-    .internal-image.ready {
-      opacity: 1;
-    }
-
-    .internal-placeholder {
+    .category-content {
       position: relative;
-      z-index: 2;
-      color: #555;
+      z-index: 1;
+      min-height: calc(100svh - 66px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 35px;
       text-align: center;
-      padding: 25px;
-      line-height: 2;
     }
 
-    .internal-placeholder h1 {
-      font-size: 28px;
-      font-weight: 400;
+    .category-heading {
+      font-size: clamp(25px, 5vw, 48px);
+      font-weight: normal;
+      text-shadow: 0 2px 12px rgba(0,0,0,0.4);
     }
 
-    .internal-placeholder p {
-      font-size: 13px;
-    }
-
-    /* Entry transition */
-
-    .entry-cover {
+    .entry-transition {
       position: fixed;
-      z-index: 30;
-      width: 1px;
-      height: 1px;
-      left: 50%;
-      top: 50%;
-      background: #dfe5e8;
-      border-radius: 0;
+      z-index: 50;
+      inset: 0;
+      background: #dce5e9;
       opacity: 0;
       pointer-events: none;
-      transform: translate(-50%, -50%) scale(0);
+      transition: opacity 450ms ease;
     }
 
-    .entry-cover.active {
-      animation: expandCover 1100ms ease-in-out forwards;
-    }
-
-    @keyframes expandCover {
-      0% {
-        width: min(65vw, 340px);
-        aspect-ratio: 1;
-        height: auto;
-        opacity: 1;
-        transform: translate(-50%, -50%) scale(1);
-      }
-
-      65% {
-        width: 150vw;
-        height: 150vw;
-        opacity: 1;
-        transform: translate(-50%, -50%) scale(1.4);
-      }
-
-      100% {
-        width: 180vw;
-        height: 180vw;
-        opacity: 1;
-        transform: translate(-50%, -50%) scale(1.7);
-      }
+    .entry-transition.active {
+      opacity: 1;
     }
 
     @media (max-width: 700px) {
       .site-header {
-        padding: 17px 18px;
+        height: 52px;
+        padding: 7px 14px;
       }
 
-      .site-logo {
-        width: 48px;
+      .logo {
+        width: 32px;
+        height: 32px;
+      }
+
+      .home-hero {
+        min-height: 500px;
       }
 
       .gallery-section {
-        padding: 85px 10px 55px;
+        min-height: 100svh;
+        padding-top: 65px;
       }
 
-      .carousel-area {
-        height: 68svh;
-        min-height: 330px;
+      .gallery-stage {
+        height: 72svh;
+        min-height: 420px;
       }
 
-      .glass-card {
-        width: clamp(190px, 58vw, 270px);
-        margin-left: calc(clamp(190px, 58vw, 270px) / -2);
-        margin-top: calc(clamp(190px, 58vw, 270px) / -2);
+      .carousel-card {
+        width: clamp(155px, 48vw, 230px);
       }
 
-      .gallery-hint {
-        bottom: 20px;
-        font-size: 12px;
+      .category-page {
+        padding-top: 52px;
       }
 
-      .scroll-indicator {
-        bottom: 25px;
-      }
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-      *,
-      *::before,
-      *::after {
-        scroll-behavior: auto !important;
-        animation-duration: 0.01ms !important;
-        transition-duration: 0.01ms !important;
+      .category-content {
+        min-height: calc(100svh - 52px);
       }
     }
   </style>
@@ -437,457 +323,325 @@
 
 <body>
 
-  <!-- Continuous winter background -->
-
-  <div class="winter-background">
-    <video autoplay muted loop playsinline>
-      <source src="public/videos/winter/blizzard.mp4" type="video/mp4">
-    </video>
-    <div class="winter-overlay"></div>
-  </div>
-
-  <!-- Header -->
-
   <header class="site-header">
-
-    <a class="site-logo" href="./prototype.html" aria-label="Home">
-      <img src="public/images/logo.png" alt="Mehrdad Moshtaqi">
-    </a>
-
-    <div class="header-controls">
-
-      <button
-        class="header-button back-button"
-        id="backButton"
-        hidden
-        type="button"
-        aria-label="Back">
-        ←
-      </button>
-
-      <button
-        class="header-button"
-        id="languageButton"
-        type="button">
-        EN
-      </button>
-
+    <div class="header-side">
+      <button class="language-button" id="languageButton">EN</button>
+      <button class="back-button" id="backButton" aria-label="بازگشت">←</button>
     </div>
 
+    <img
+      class="logo"
+      id="homeLogo"
+      src="public/images/logo.png"
+      alt="Mehrdad Moshtaqi"
+    >
   </header>
-
-  <!-- Home hero -->
 
   <main id="homePage">
 
     <section class="home-hero">
+      <video
+        class="hero-video"
+        autoplay
+        muted
+        loop
+        playsinline
+      >
+        <source src="public/videos/winter/blizzard.mp4" type="video/mp4">
+      </video>
 
-      <div class="scroll-indicator" id="scrollIndicator">
+      <div class="hero-caption">
         SCROLL
-        <span>↓</span>
+        <span class="scroll-indicator">↓</span>
       </div>
-
     </section>
 
-    <!-- Glass carousel -->
+    <section class="gallery-section">
+      <div class="gallery-stage" id="galleryStage">
 
-    <section class="gallery-section" id="gallerySection">
+        <button class="carousel-card" data-category="memorial">
+          <img
+            class="card-image"
+            src="public/images/menu/memorial/card-1/cover.jpg"
+            alt=""
+          >
+          <span class="glass-surface"></span>
+          <span class="card-title" data-fa="یادمان" data-en="Memorial">یادمان</span>
+        </button>
 
-      <div class="carousel-area" id="carouselArea">
+        <button class="carousel-card" data-category="arts">
+          <img
+            class="card-image"
+            src="public/images/menu/arts/card-1/cover.jpg"
+            alt=""
+          >
+          <span class="glass-surface"></span>
+          <span class="card-title" data-fa="هنرها" data-en="Arts">هنرها</span>
+        </button>
 
-        <div class="carousel-ring" id="carouselRing">
+        <button class="carousel-card" data-category="aturpat">
+          <img
+            class="card-image"
+            src="public/images/menu/aturpat/card-1/cover.jpg"
+            alt=""
+          >
+          <span class="glass-surface"></span>
+          <span class="card-title" data-fa="آتورپات" data-en="Āturpāt">آتورپات</span>
+        </button>
 
-          <button class="glass-card" data-index="0" type="button">
-            <img
-              src="public/images/menu/memorial/card-1/cover.jpg"
-              alt="Memorial"
-              draggable="false">
-            <div class="glass-surface"></div>
-            <span class="card-title" data-fa="یادمان" data-en="Memorial">
-              یادمان
-            </span>
-          </button>
-
-          <button class="glass-card" data-index="1" type="button">
-            <img
-              src="public/images/menu/arts/card-1/cover.jpg"
-              alt="Arts"
-              draggable="false">
-            <div class="glass-surface"></div>
-            <span class="card-title" data-fa="هنرها" data-en="Arts">
-              هنرها
-            </span>
-          </button>
-
-          <button class="glass-card" data-index="2" type="button">
-            <img
-              src="public/images/menu/aturpat/card-1/cover.jpg"
-              alt="Aturpat"
-              draggable="false">
-            <div class="glass-surface"></div>
-            <span class="card-title" data-fa="آتورپات" data-en="Āturpāt">
-              آتورپات
-            </span>
-          </button>
-
-          <button class="glass-card" data-index="3" type="button">
-            <img
-              src="public/images/menu/extensions/card-1/cover.jpg"
-              alt="Extensions"
-              draggable="false">
-            <div class="glass-surface"></div>
-            <span class="card-title" data-fa="پیوست‌ها" data-en="Extensions">
-              پیوست‌ها
-            </span>
-          </button>
-
-        </div>
+        <button class="carousel-card" data-category="extensions">
+          <img
+            class="card-image"
+            src="public/images/menu/extensions/card-1/cover.jpg"
+            alt=""
+          >
+          <span class="glass-surface"></span>
+          <span class="card-title" data-fa="پیوست‌ها" data-en="Extensions">پیوست‌ها</span>
+        </button>
 
       </div>
-
-      <div class="gallery-hint" id="galleryHint">
-        برای چرخاندن قاب‌ها بکشید
-      </div>
-
     </section>
 
   </main>
 
-  <!-- Internal page prototype -->
+  <section class="category-page" id="categoryPage">
+    <img class="category-background" id="categoryBackground" src="" alt="">
 
-  <section class="internal-page" id="internalPage">
-
-    <img class="internal-image" id="internalImage" alt="">
-
-    <div class="internal-placeholder" id="internalPlaceholder">
-      <h1 id="internalTitle"></h1>
-      <p>تصویر پس‌زمینهٔ این صفحه بعداً اضافه خواهد شد.</p>
+    <div class="category-content">
+      <h1 class="category-heading" id="categoryHeading"></h1>
     </div>
-
   </section>
 
-  <div class="entry-cover" id="entryCover"></div>
+  <div class="entry-transition" id="entryTransition"></div>
 
   <script>
-    document.addEventListener("DOMContentLoaded", () => {
-
-      const ring = document.getElementById("carouselRing");
-      const area = document.getElementById("carouselArea");
-      const cards = [...document.querySelectorAll(".glass-card")];
-
-      const languageButton =
-        document.getElementById("languageButton");
-
-      const backButton =
-        document.getElementById("backButton");
-
-      const internalPage =
-        document.getElementById("internalPage");
-
-      const internalTitle =
-        document.getElementById("internalTitle");
-
-      const internalImage =
-        document.getElementById("internalImage");
-
-      const internalPlaceholder =
-        document.getElementById("internalPlaceholder");
-
-      const entryCover =
-        document.getElementById("entryCover");
-
-      const gallerySection =
-        document.getElementById("gallerySection");
-
-      const scrollIndicator =
-        document.getElementById("scrollIndicator");
-
-      let language =
-        localStorage.getItem("siteLanguage") || "fa";
-
-      let rotation = 0;
-      let radius = 390;
-
-      let dragging = false;
-      let startX = 0;
-      let lastX = 0;
-      let moved = false;
-      let activeCategory = null;
-
-      const categories = [
-        {
-          id: "memorial",
-          fa: "یادمان",
-          en: "Memorial"
-        },
-        {
-          id: "arts",
-          fa: "هنرها",
-          en: "Arts"
-        },
-        {
-          id: "aturpat",
-          fa: "آتورپات",
-          en: "Āturpāt"
-        },
-        {
-          id: "extensions",
-          fa: "پیوست‌ها",
-          en: "Extensions"
-        }
-      ];
-
-      function updateLanguage() {
-
-        document.documentElement.lang = language;
-
-        document.documentElement.dir =
-          language === "fa" ? "rtl" : "ltr";
-
-        languageButton.textContent =
-          language === "fa" ? "EN" : "FA";
-
-        document.querySelectorAll(".card-title").forEach(title => {
-          title.textContent =
-            title.dataset[language];
-        });
-
-        if (language === "fa") {
-          document.getElementById("galleryHint").textContent =
-            "برای چرخاندن قاب‌ها بکشید";
-        } else {
-          document.getElementById("galleryHint").textContent =
-            "Drag to rotate";
-        }
-
-        if (activeCategory !== null) {
-          internalTitle.textContent =
-            categories[activeCategory][language];
-        }
-      }
-
-      function calculateRadius() {
-
-        if (window.innerWidth <= 700) {
-          radius = Math.max(255, window.innerWidth * 0.75);
-        } else {
-          radius = Math.max(390, window.innerWidth * 0.34);
-        }
-
-        positionCards();
-      }
-
-      function positionCards() {
-
-        ring.style.transform =
-          `translateZ(${-radius}px) rotateY(${rotation}deg)`;
-
-        cards.forEach((card, index) => {
-
-          const angle = index * 90;
-
-          card.style.transform =
-            `rotateY(${angle}deg) translateZ(${radius}px)`;
-
-          let difference =
-            ((angle + rotation) % 360 + 360) % 360;
-
-          if (difference > 180) {
-            difference = 360 - difference;
-          }
-
-          card.classList.remove(
-            "is-front",
-            "is-side",
-            "is-back"
-          );
-
-          if (difference < 35) {
-            card.classList.add("is-front");
-          } else if (difference < 125) {
-            card.classList.add("is-side");
-          } else {
-            card.classList.add("is-back");
-          }
-
-        });
-      }
-
-      function pointerDown(event) {
-
-        if (activeCategory !== null) return;
-
-        dragging = true;
-        moved = false;
-
-        startX = event.clientX;
-        lastX = event.clientX;
-
-        area.classList.add("dragging");
-
-        area.setPointerCapture(event.pointerId);
-      }
-
-      function pointerMove(event) {
-
-        if (!dragging) return;
-
-        const currentX = event.clientX;
-        const delta = currentX - lastX;
-
-        if (Math.abs(currentX - startX) > 5) {
-          moved = true;
-        }
-
-        rotation += delta * 0.45;
-        lastX = currentX;
-
-        positionCards();
-      }
-
-      function pointerUp() {
-
-        dragging = false;
-        area.classList.remove("dragging");
-
-      }
-
-      function openCategory(index) {
-
-        if (dragging || moved) return;
-
-        activeCategory = index;
-
-        const category = categories[index];
-
-        internalTitle.textContent =
-          category[language];
-
-        internalImage.classList.remove("ready");
-        internalImage.removeAttribute("src");
-
-        internalPlaceholder.style.display = "block";
-
-        const wideImage =
-          `public/images/sections/${category.id}/desktop.jpg`;
-
-        const mobileImage =
-          `public/images/sections/${category.id}/mobile.jpg`;
-
-        const imagePath =
-          window.innerWidth <= 700
-            ? mobileImage
-            : wideImage;
-
-        internalImage.onload = () => {
-          internalImage.classList.add("ready");
-          internalPlaceholder.style.display = "none";
-        };
-
-        internalImage.onerror = () => {
-          internalImage.classList.remove("ready");
-          internalPlaceholder.style.display = "block";
-        };
-
-        internalImage.src = imagePath;
-
-        entryCover.classList.remove("active");
-        void entryCover.offsetWidth;
-        entryCover.classList.add("active");
-
-        setTimeout(() => {
-
-          internalPage.classList.add("active");
-
-          backButton.hidden = false;
-
-          languageButton.hidden = true;
-
-          document.body.style.overflow = "hidden";
-
-        }, 650);
-
-        setTimeout(() => {
-          entryCover.classList.remove("active");
-        }, 1200);
-
-      }
-
-      function closeCategory() {
-
-        internalPage.classList.remove("active");
-
-        backButton.hidden = true;
-        languageButton.hidden = false;
-
-        activeCategory = null;
-
-        document.body.style.overflow = "";
-
-        setTimeout(() => {
-          internalImage.removeAttribute("src");
-        }, 900);
-
-      }
-
-      area.addEventListener("pointerdown", pointerDown);
-
-      area.addEventListener("pointermove", pointerMove);
-
-      area.addEventListener("pointerup", pointerUp);
-
-      area.addEventListener("pointercancel", pointerUp);
+    const cards = Array.from(document.querySelectorAll(".carousel-card"));
+    const stage = document.getElementById("galleryStage");
+
+    const homePage = document.getElementById("homePage");
+    const categoryPage = document.getElementById("categoryPage");
+    const categoryBackground = document.getElementById("categoryBackground");
+    const categoryHeading = document.getElementById("categoryHeading");
+
+    const languageButton = document.getElementById("languageButton");
+    const backButton = document.getElementById("backButton");
+    const homeLogo = document.getElementById("homeLogo");
+    const entryTransition = document.getElementById("entryTransition");
+
+    let language = localStorage.getItem("siteLanguage") || "fa";
+    let position = 0;
+    let pointerStartX = 0;
+    let startPosition = 0;
+    let isDragging = false;
+    let hasMoved = false;
+    let activePointer = null;
+
+    const categoryNames = {
+      memorial: { fa: "یادمان", en: "Memorial" },
+      arts: { fa: "هنرها", en: "Arts" },
+      aturpat: { fa: "آتورپات", en: "Āturpāt" },
+      extensions: { fa: "پیوست‌ها", en: "Extensions" }
+    };
+
+    function updateLanguage() {
+      document.documentElement.lang = language;
+      document.documentElement.dir = language === "fa" ? "rtl" : "ltr";
+
+      languageButton.textContent = language === "fa" ? "EN" : "FA";
+
+      document.querySelectorAll(".card-title").forEach(title => {
+        title.textContent = title.dataset[language];
+      });
+
+      localStorage.setItem("siteLanguage", language);
+    }
+
+    languageButton.addEventListener("click", () => {
+      language = language === "fa" ? "en" : "fa";
+      updateLanguage();
+    });
+
+    updateLanguage();
+
+    /*
+      Carousel:
+      Cards move on a circular path, but their faces always
+      remain directed toward the viewer.
+    */
+
+    function renderCarousel(animate = true) {
+      const count = cards.length;
+      const isMobile = window.innerWidth <= 700;
+
+      const radiusX = isMobile ? 175 : 390;
+      const radiusZ = isMobile ? 125 : 190;
 
       cards.forEach((card, index) => {
+        let difference = index - position;
 
-        card.addEventListener("click", () => {
+        difference = ((difference % count) + count) % count;
 
-          if (moved) {
-            moved = false;
-            return;
-          }
-
-          openCategory(index);
-
-        });
-
-      });
-
-      languageButton.addEventListener("click", () => {
-
-        language = language === "fa" ? "en" : "fa";
-
-        localStorage.setItem("siteLanguage", language);
-
-        updateLanguage();
-
-      });
-
-      backButton.addEventListener("click", closeCategory);
-
-      document.querySelector(".site-logo").addEventListener(
-        "click",
-        event => {
-
-          event.preventDefault();
-
-          if (activeCategory !== null) {
-            closeCategory();
-          } else {
-            window.scrollTo({
-              top: 0,
-              behavior: "smooth"
-            });
-          }
-
+        if (difference > count / 2) {
+          difference -= count;
         }
-      );
 
-      window.addEventListener("resize", calculateRadius);
+        const angle = difference * (Math.PI * 2 / count);
 
-      calculateRadius();
-      updateLanguage();
+        const x = Math.sin(angle) * radiusX;
+        const z = Math.cos(angle) * radiusZ;
 
+        const depth = (Math.cos(angle) + 1) / 2;
+        const scale = 0.66 + depth * 0.34;
+        const opacity = 0.48 + depth * 0.52;
+
+        card.style.transition = animate
+          ? ""
+          : "none";
+
+        card.style.transform =
+          `translate(-50%, -50%) translate3d(${x}px, 0px, ${z}px) scale(${scale})`;
+
+        card.style.opacity = opacity;
+        card.style.zIndex = Math.round(depth * 100);
+
+        card.style.pointerEvents = depth > 0.05 ? "auto" : "none";
+      });
+    }
+
+    renderCarousel();
+
+    window.addEventListener("resize", () => {
+      renderCarousel(false);
+    });
+
+    function getDragStep() {
+      return window.innerWidth <= 700 ? 175 : 300;
+    }
+
+    stage.addEventListener("pointerdown", event => {
+      if (event.target.closest(".carousel-card")) {
+        // The card itself can still be clicked.
+      }
+
+      isDragging = true;
+      hasMoved = false;
+      activePointer = event.pointerId;
+
+      pointerStartX = event.clientX;
+      startPosition = position;
+
+      stage.setPointerCapture(event.pointerId);
+    });
+
+    stage.addEventListener("pointermove", event => {
+      if (!isDragging || event.pointerId !== activePointer) return;
+
+      const delta = event.clientX - pointerStartX;
+
+      if (Math.abs(delta) > 5) {
+        hasMoved = true;
+      }
+
+      if (hasMoved) {
+        position = startPosition - delta / getDragStep();
+        renderCarousel(false);
+      }
+    });
+
+    function finishDragging(event) {
+      if (!isDragging) return;
+      if (event.pointerId !== activePointer) return;
+
+      isDragging = false;
+      activePointer = null;
+
+      /*
+        Always settle on a complete card position.
+        Never stop between two cards.
+      */
+
+      if (hasMoved) {
+        position = Math.round(position);
+      }
+
+      renderCarousel(true);
+    }
+
+    stage.addEventListener("pointerup", finishDragging);
+    stage.addEventListener("pointercancel", finishDragging);
+
+    /*
+      Prevent a click immediately after dragging.
+    */
+
+    cards.forEach(card => {
+      card.addEventListener("click", event => {
+        if (hasMoved) {
+          event.preventDefault();
+          event.stopPropagation();
+          hasMoved = false;
+          return;
+        }
+
+        const category = card.dataset.category;
+        openCategory(category);
+      });
+    });
+
+    function openCategory(category) {
+      const names = categoryNames[category];
+
+      categoryHeading.textContent = names[language];
+
+      const base = `public/images/sections/${category}/`;
+
+      const desktopImage = base + "desktop.jpg";
+      const mobileImage = base + "mobile.jpg";
+
+      categoryBackground.src =
+        window.innerWidth <= 700 ? mobileImage : desktopImage;
+
+      categoryBackground.onerror = () => {
+        categoryBackground.removeAttribute("src");
+      };
+
+      entryTransition.classList.add("active");
+
+      setTimeout(() => {
+        homePage.style.display = "none";
+        categoryPage.style.display = "block";
+
+        languageButton.style.display = "none";
+        backButton.style.display = "inline-block";
+
+        entryTransition.classList.remove("active");
+        window.scrollTo(0, 0);
+      }, 450);
+    }
+
+    function returnHome() {
+      entryTransition.classList.add("active");
+
+      setTimeout(() => {
+        categoryPage.style.display = "none";
+        homePage.style.display = "block";
+
+        languageButton.style.display = "inline-block";
+        backButton.style.display = "none";
+
+        entryTransition.classList.remove("active");
+        window.scrollTo(0, 0);
+      }, 450);
+    }
+
+    backButton.addEventListener("click", returnHome);
+
+    homeLogo.addEventListener("click", () => {
+      if (categoryPage.style.display === "block") {
+        returnHome();
+      } else {
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
     });
   </script>
 
