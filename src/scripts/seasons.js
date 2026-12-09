@@ -4,7 +4,8 @@
 
 /*
   Mehrdad Moshtaqi Website
-  Astronomical Season Engine
+  Environment Engine
+  Astronomical Seasons + Day/Night
   Northern Hemisphere
   Time reference: UTC
 */
@@ -12,123 +13,339 @@
 (() => {
   "use strict";
 
-  const API_URL = "https://aa.usno.navy.mil/api/seasons?year=";
+  // ==========================================
+  // 1. SETTINGS
+  // ==========================================
 
-  const SEASON_BY_EVENT = {
+  const API_URL =
+    "https://aa.usno.navy.mil/api/seasons?year=";
+
+  const THEME_STORAGE_KEY =
+    "mehrdad-site-theme";
+
+  const SEASON_EVENTS = {
     "3": "spring",
     "6": "summer",
     "9": "autumn",
     "12": "winter"
   };
 
-  let events = [];
-  let currentSeason = null;
-  let timer = null;
-  let checking = false;
+  const VALID_THEMES = ["day", "night"];
 
-  async function loadYear(year) {
-    const response = await fetch(API_URL + year);
+  let astronomicalEvents = [];
+  let currentSeason = null;
+  let currentTheme = null;
+
+  let seasonTimer = null;
+  let isChecking = false;
+
+  let systemThemeQuery = null;
+
+  let manualTheme = null;
+
+  // ==========================================
+  // 2. EVENT SYSTEM
+  // ==========================================
+
+  function announceEnvironmentChange() {
+    window.dispatchEvent(
+      new CustomEvent("siteenvironmentchange", {
+        detail: {
+          season: currentSeason,
+          theme: currentTheme,
+          isManualTheme: manualTheme !== null,
+          timestamp: new Date().toISOString()
+        }
+      })
+    );
+  }
+
+  // ==========================================
+  // 3. DAY AND NIGHT DETECTION
+  // ==========================================
+
+  function detectSystemTheme() {
+    if (!window.matchMedia) {
+      return "day";
+    }
+
+    return window.matchMedia(
+      "(prefers-color-scheme: dark)"
+    ).matches ? "night" : "day";
+  }
+
+  function loadManualTheme() {
+    try {
+      const saved = localStorage.getItem(
+        THEME_STORAGE_KEY
+      );
+
+      return VALID_THEMES.includes(saved)
+        ? saved
+        : null;
+
+    } catch (error) {
+      return null;
+    }
+  }
+
+  function applyTheme(theme, manual = false) {
+    if (!VALID_THEMES.includes(theme)) {
+      return;
+    }
+
+    const changed = currentTheme !== theme;
+
+    currentTheme = theme;
+
+    if (manual) {
+      manualTheme = theme;
+
+      try {
+        localStorage.setItem(
+          THEME_STORAGE_KEY,
+          theme
+        );
+      } catch (error) {
+        console.warn(
+          "[Environment] Theme storage unavailable."
+        );
+      }
+    }
+
+    document.documentElement.dataset.theme = theme;
+
+    document.documentElement.classList.toggle(
+      "theme-day",
+      theme === "day"
+    );
+
+    document.documentElement.classList.toggle(
+      "theme-night",
+      theme === "night"
+    );
+
+    if (changed) {
+      announceEnvironmentChange();
+    }
+  }
+
+  function initializeTheme() {
+    manualTheme = loadManualTheme();
+
+    const initialTheme =
+      manualTheme || detectSystemTheme();
+
+    applyTheme(initialTheme);
+  }
+
+  function handleSystemThemeChange(event) {
+    if (manualTheme !== null) {
+      return;
+    }
+
+    applyTheme(
+      event.matches ? "night" : "day"
+    );
+  }
+
+  function initializeSystemThemeListener() {
+    if (!window.matchMedia) {
+      return;
+    }
+
+    systemThemeQuery = window.matchMedia(
+      "(prefers-color-scheme: dark)"
+    );
+
+    if (systemThemeQuery.addEventListener) {
+      systemThemeQuery.addEventListener(
+        "change",
+        handleSystemThemeChange
+      );
+    } else {
+      systemThemeQuery.addListener(
+        handleSystemThemeChange
+      );
+    }
+  }
+
+  function setManualTheme(theme) {
+    if (!VALID_THEMES.includes(theme)) {
+      return;
+    }
+
+    applyTheme(theme, true);
+  }
+
+  function resetThemeToSystem() {
+    manualTheme = null;
+
+    try {
+      localStorage.removeItem(
+        THEME_STORAGE_KEY
+      );
+    } catch (error) {
+      console.warn(
+        "[Environment] Could not clear saved theme."
+      );
+    }
+
+    applyTheme(detectSystemTheme());
+  }
+
+  // ==========================================
+  // 4. ASTRONOMICAL DATA
+  // ==========================================
+
+  async function loadAstronomicalYear(year) {
+    const response = await fetch(
+      API_URL + year + "&tz=0",
+      { cache: "no-cache" }
+    );
 
     if (!response.ok) {
-      throw new Error("Astronomical data unavailable");
+      throw new Error(
+        "Could not load astronomical data."
+      );
     }
 
     const result = await response.json();
 
-    if (result.error || !Array.isArray(result.data)) {
-      throw new Error("Invalid astronomical data");
+    if (
+      result.error ||
+      !Array.isArray(result.data)
+    ) {
+      throw new Error(
+        "Invalid astronomical response."
+      );
     }
 
     return result.data
-      .filter(item =>
-        (item.phenom === "Equinox" ||
-         item.phenom === "Solstice") &&
-        SEASON_BY_EVENT[String(item.month)]
-      )
+      .filter(item => {
+        return (
+          (
+            item.phenom === "Equinox" ||
+            item.phenom === "Solstice"
+          ) &&
+          SEASON_EVENTS[String(item.month)]
+        );
+      })
       .map(item => {
-        const [hour, minute] = item.time.split(":").map(Number);
+        const match = String(item.time).match(
+          /^(\d{1,2}):(\d{2})(?::(\d{2}(?:\.\d+)?))?/
+        );
+
+        if (!match) {
+          throw new Error(
+            "Invalid astronomical time."
+          );
+        }
+
+        const hour = Number(match[1]);
+        const minute = Number(match[2]);
+        const second = Number(match[3] || 0);
 
         return {
-          season: SEASON_BY_EVENT[String(item.month)],
+          season:
+            SEASON_EVENTS[String(item.month)],
+
           year: Number(item.year),
           month: Number(item.month),
           day: Number(item.day),
+
           timestamp: Date.UTC(
             Number(item.year),
             Number(item.month) - 1,
             Number(item.day),
             hour,
-            minute
+            minute,
+            second
           )
         };
       });
   }
 
-  async function refreshEvents() {
+  async function refreshAstronomicalEvents() {
     const year = new Date().getUTCFullYear();
 
     const results = await Promise.all([
-      loadYear(year - 1),
-      loadYear(year),
-      loadYear(year + 1)
+      loadAstronomicalYear(year - 1),
+      loadAstronomicalYear(year),
+      loadAstronomicalYear(year + 1)
     ]);
 
-    events = results.flat().sort(
-      (a, b) => a.timestamp - b.timestamp
-    );
+    const newEvents = results
+      .flat()
+      .sort((a, b) => a.timestamp - b.timestamp);
 
-    if (events.length < 8) {
-      throw new Error("Insufficient seasonal events");
+    if (newEvents.length < 8) {
+      throw new Error(
+        "Not enough astronomical events."
+      );
     }
+
+    astronomicalEvents = newEvents;
   }
 
+  // ==========================================
+  // 5. CURRENT SEASON
+  // ==========================================
+
   function findCurrentSeason(now = Date.now()) {
-    const previousEvents = events.filter(
+    const previousEvents = astronomicalEvents.filter(
       event => event.timestamp <= now
     );
 
-    if (!previousEvents.length) {
+    if (previousEvents.length === 0) {
       return null;
     }
 
-    return previousEvents[previousEvents.length - 1].season;
+    return previousEvents[
+      previousEvents.length - 1
+    ].season;
   }
 
-  function findNextEvent(now = Date.now()) {
-    return events.find(event => event.timestamp > now) || null;
+  function findNextSeasonEvent(now = Date.now()) {
+    return astronomicalEvents.find(
+      event => event.timestamp > now
+    ) || null;
   }
 
-  function announceSeason(season) {
+  function updateCurrentSeason(season) {
     if (!season || season === currentSeason) {
       return;
     }
 
     const previousSeason = currentSeason;
+
     currentSeason = season;
 
-    window.dispatchEvent(
-      new CustomEvent("seasonchange", {
-        detail: {
-          season,
-          previousSeason,
-          changedAt: new Date().toISOString()
-        }
-      })
+    console.info(
+      "[Environment] Season changed:",
+      previousSeason,
+      "→",
+      currentSeason
     );
 
-    console.info(
-      "[Season Engine] Current season:",
-      season
-    );
+    announceEnvironmentChange();
   }
 
-  function scheduleNextCheck() {
-    clearTimeout(timer);
+  // ==========================================
+  // 6. AUTOMATIC SEASON CHECKING
+  // ==========================================
 
-    const nextEvent = findNextEvent();
+  function scheduleNextSeasonCheck() {
+    clearTimeout(seasonTimer);
+
+    const nextEvent = findNextSeasonEvent();
 
     if (!nextEvent) {
-      timer = setTimeout(checkSeason, 60000);
+      seasonTimer = setTimeout(
+        checkEnvironment,
+        60000
+      );
+
       return;
     }
 
@@ -137,69 +354,119 @@
       nextEvent.timestamp - Date.now() + 1000
     );
 
-    timer = setTimeout(checkSeason, delay);
+    seasonTimer = setTimeout(
+      checkEnvironment,
+      delay
+    );
   }
 
-  async function checkSeason() {
-    if (checking) return;
+  async function checkEnvironment() {
+    if (isChecking) {
+      return;
+    }
 
-    checking = true;
+    isChecking = true;
 
     try {
-      const now = new Date();
-      const year = now.getUTCFullYear();
+      const year = new Date().getUTCFullYear();
 
-      const hasCurrentYear = events.some(
-        event => event.year === year
-      );
+      const hasCurrentYearData =
+        astronomicalEvents.some(
+          event => event.year === year
+        );
 
-      if (!hasCurrentYear || !events.length) {
-        await refreshEvents();
+      if (!hasCurrentYearData) {
+        await refreshAstronomicalEvents();
       }
 
-      announceSeason(findCurrentSeason());
+      updateCurrentSeason(
+        findCurrentSeason()
+      );
 
-      scheduleNextCheck();
+      scheduleNextSeasonCheck();
 
     } catch (error) {
       console.error(
-        "[Season Engine] Error:",
+        "[Environment] Season error:",
         error
       );
 
-      timer = setTimeout(checkSeason, 60000);
+      seasonTimer = setTimeout(
+        checkEnvironment,
+        60000
+      );
 
     } finally {
-      checking = false;
+      isChecking = false;
     }
   }
 
-  function recoverFromSleep() {
+  // ==========================================
+  // 7. RECOVERY AFTER SLEEP OR TAB SWITCH
+  // ==========================================
+
+  function recoverEnvironment() {
     if (document.visibilityState === "visible") {
-      checkSeason();
+      checkEnvironment();
+
+      if (manualTheme === null) {
+        applyTheme(detectSystemTheme());
+      }
     }
   }
 
   document.addEventListener(
     "visibilitychange",
-    recoverFromSleep
+    recoverEnvironment
   );
 
   window.addEventListener(
     "focus",
-    recoverFromSleep
+    recoverEnvironment
   );
 
-  window.SeasonEngine = {
-    start: checkSeason,
+  // ==========================================
+  // 8. PUBLIC API
+  // ==========================================
 
-    getCurrentSeason: () => currentSeason,
+  window.SiteEnvironment = {
+    getState() {
+      return {
+        season: currentSeason,
+        theme: currentTheme,
+        isManualTheme: manualTheme !== null
+      };
+    },
 
-    getNextEvent: () => findNextEvent(),
+    setTheme(theme) {
+      setManualTheme(theme);
+    },
 
-    refresh: refreshEvents
+    resetTheme() {
+      resetThemeToSystem();
+    },
+
+    refresh() {
+      return checkEnvironment();
+    },
+
+    getNextSeasonEvent() {
+      return findNextSeasonEvent();
+    }
   };
 
-  checkSeason();
+  // ==========================================
+  // 9. INITIALIZATION
+  // ==========================================
+
+  initializeTheme();
+
+  initializeSystemThemeListener();
+
+  checkEnvironment();
+
+  console.info(
+    "[Environment] Engine initialized."
+  );
 
 })();
