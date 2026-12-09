@@ -1,1 +1,34 @@
 
+
+
+{
+  "season": "spring",
+  "home": {
+    "heroVideo": {
+      "activeVersion": "01",
+      "filePattern": "public/videos/spring/home-hero-{version}.mp4",
+      "versions": ["01", "02", "03", "04", "05", "06", "07", "08", "09", "10"]
+    },
+    "continuationImage": {
+      "activeVersion": "01",
+      "filePattern": "public/images/spring/home-continuation-{version}.jpg",
+      "versions": ["01", "02", "03", "04", "05", "06", "07", "08", "09", "10"]
+    },
+    "music": {
+      "activeVersion": "01",
+      "filePattern": "public/music/spring/home-music-{version}.mp3",
+      "versions": ["01", "02", "03", "04", "05", "06", "07", "08", "09", "10"]
+    },
+    "sounds": {
+      "activeVersion": "01",
+      "filePattern": "public/sounds/spring/home-ambience-{version}.mp3",
+      "versions": ["01", "02", "03", "04", "05", "06", "07", "08", "09", "10"]
+    }
+  },
+  "otherMedia": {
+    "images": [],
+    "videos": [],
+    "music": [],
+    "sounds": []
+  }
+}
