@@ -1,57 +1,173 @@
 
 
 
-
-
 {
+  "schemaVersion": 2,
   "season": "autumn",
-  "availableVersions": ["01", "02", "03", "04", "05", "06", "07", "08", "09", "10"],
-  "home": {
-    "heroVideo": {
-      "day": {
-        "activeVersion": "01",
-        "filePattern": "public/videos/autumn/home-hero-day-{version}.mp4"
-      },
-      "night": {
-        "activeVersion": "01",
-        "filePattern": "public/videos/autumn/home-hero-night-{version}.mp4"
+  "availableVersions": [
+    "01",
+    "02",
+    "03",
+    "04",
+    "05",
+    "06",
+    "07",
+    "08",
+    "09",
+    "10"
+  ],
+  "media": [
+    {
+      "id": "home-hero",
+      "scene": "home",
+      "slot": "hero",
+      "type": "video",
+      "displayMode": "video",
+      "fit": "cover",
+      "variants": {
+        "day": {
+          "activeVersion": "01",
+          "sources": [
+            {
+              "format": "mp4",
+              "mimeType": "video/mp4",
+              "filePattern": "public/videos/autumn/home-hero-day-{version}.mp4"
+            },
+            {
+              "format": "webm",
+              "mimeType": "video/webm",
+              "filePattern": "public/videos/autumn/home-hero-day-{version}.webm"
+            }
+          ]
+        },
+        "night": {
+          "activeVersion": "01",
+          "sources": [
+            {
+              "format": "mp4",
+              "mimeType": "video/mp4",
+              "filePattern": "public/videos/autumn/home-hero-night-{version}.mp4"
+            },
+            {
+              "format": "webm",
+              "mimeType": "video/webm",
+              "filePattern": "public/videos/autumn/home-hero-night-{version}.webm"
+            }
+          ]
+        }
       }
     },
-    "continuationImage": {
-      "day": {
-        "activeVersion": "01",
-        "filePattern": "public/images/autumn/home-continuation-day-{version}.jpg"
-      },
-      "night": {
-        "activeVersion": "01",
-        "filePattern": "public/images/autumn/home-continuation-night-{version}.jpg"
-      }
-    },
-    "music": {
-      "day": {
-        "activeVersion": "01",
-        "filePattern": "public/music/autumn/home-music-day-{version}.mp3"
-      },
-      "night": {
-        "activeVersion": "01",
-        "filePattern": "public/music/autumn/home-music-night-{version}.mp3"
-      }
-    },
-    "sounds": {
-      "day": {
-        "activeVersion": "01",
-        "filePattern": "public/sounds/autumn/home-ambience-day-{version}.mp3"
-      },
-      "night": {
-        "activeVersion": "01",
-        "filePattern": "public/sounds/autumn/home-ambience-night-{version}.mp3"
+    {
+      "id": "home-continuation",
+      "scene": "home",
+      "slot": "continuation",
+      "type": "image",
+      "displayMode": "background",
+      "fit": "cover",
+      "variants": {
+        "day": {
+          "activeVersion": "01",
+          "sources": [
+            {
+              "format": "avif",
+              "mimeType": "image/avif",
+              "filePattern": "public/images/autumn/home-continuation-day-{version}.avif"
+            },
+            {
+              "format": "webp",
+              "mimeType": "image/webp",
+              "filePattern": "public/images/autumn/home-continuation-day-{version}.webp"
+            },
+            {
+              "format": "jpeg",
+              "mimeType": "image/jpeg",
+              "filePattern": "public/images/autumn/home-continuation-day-{version}.jpg"
+            }
+          ]
+        },
+        "night": {
+          "activeVersion": "01",
+          "sources": [
+            {
+              "format": "avif",
+              "mimeType": "image/avif",
+              "filePattern": "public/images/autumn/home-continuation-night-{version}.avif"
+            },
+            {
+              "format": "webp",
+              "mimeType": "image/webp",
+              "filePattern": "public/images/autumn/home-continuation-night-{version}.webp"
+            },
+            {
+              "format": "jpeg",
+              "mimeType": "image/jpeg",
+              "filePattern": "public/images/autumn/home-continuation-night-{version}.jpg"
+            }
+          ]
+        }
       }
     }
-  },
-  "otherMedia": {
-    "images": [],
-    "videos": [],
-    "music": [],
-    "sounds": []
-  }
+  ],
+  "audio": [
+    {
+      "id": "home-music",
+      "scene": "home",
+      "slot": "music",
+      "type": "music",
+      "loop": true,
+      "startPolicy": "user-activation",
+      "variants": {
+        "day": {
+          "activeVersion": "01",
+          "sources": [
+            {
+              "format": "mp3",
+              "mimeType": "audio/mpeg",
+              "filePattern": "public/music/autumn/home-music-day-{version}.mp3"
+            }
+          ]
+        },
+        "night": {
+          "activeVersion": "01",
+          "sources": [
+            {
+              "format": "mp3",
+              "mimeType": "audio/mpeg",
+              "filePattern": "public/music/autumn/home-music-night-{version}.mp3"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "home-ambience",
+      "scene": "home",
+      "slot": "ambience",
+      "type": "ambience",
+      "loop": true,
+      "startPolicy": "user-activation",
+      "variants": {
+        "day": {
+          "activeVersion": "01",
+          "sources": [
+            {
+              "format": "mp3",
+              "mimeType": "audio/mpeg",
+              "filePattern": "public/sounds/autumn/home-ambience-day-{version}.mp3"
+            }
+          ]
+        },
+        "night": {
+          "activeVersion": "01",
+          "sources": [
+            {
+              "format": "mp3",
+              "mimeType": "audio/mpeg",
+              "filePattern": "public/sounds/autumn/home-ambience-night-{version}.mp3"
+            }
+          ]
+        }
+      }
+    }
+  ]
 }
