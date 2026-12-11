@@ -1,28 +1,17 @@
 
 
-
 {
   "schemaVersion": 2,
   "season": "autumn",
-  "availableVersions": [
-    "01",
-    "02",
-    "03",
-    "04",
-    "05",
-    "06",
-    "07",
-    "08",
-    "09",
-    "10"
-  ],
+  "availableVersions": ["01", "02", "03", "04", "05", "06", "07", "08", "09", "10"],
+
   "media": [
     {
-      "id": "home-hero",
+      "id": "home-opening",
       "scene": "home",
-      "slot": "hero",
-      "type": "video",
-      "displayMode": "video",
+      "slot": "opening",
+      "type": "visual",
+      "displayMode": "auto",
       "fit": "cover",
       "variants": {
         "day": {
@@ -37,6 +26,36 @@
               "format": "webm",
               "mimeType": "video/webm",
               "filePattern": "public/videos/autumn/home-hero-day-{version}.webm"
+            },
+            {
+              "format": "avif",
+              "mimeType": "image/avif",
+              "filePattern": "public/images/autumn/home-opening-day-{version}.avif"
+            },
+            {
+              "format": "webp",
+              "mimeType": "image/webp",
+              "filePattern": "public/images/autumn/home-opening-day-{version}.webp"
+            },
+            {
+              "format": "jpeg",
+              "mimeType": "image/jpeg",
+              "filePattern": "public/images/autumn/home-opening-day-{version}.jpg"
+            },
+            {
+              "format": "png",
+              "mimeType": "image/png",
+              "filePattern": "public/images/autumn/home-opening-day-{version}.png"
+            },
+            {
+              "format": "gif",
+              "mimeType": "image/gif",
+              "filePattern": "public/images/autumn/home-opening-day-{version}.gif"
+            },
+            {
+              "format": "svg",
+              "mimeType": "image/svg+xml",
+              "filePattern": "public/images/autumn/home-opening-day-{version}.svg"
             }
           ]
         },
@@ -52,6 +71,36 @@
               "format": "webm",
               "mimeType": "video/webm",
               "filePattern": "public/videos/autumn/home-hero-night-{version}.webm"
+            },
+            {
+              "format": "avif",
+              "mimeType": "image/avif",
+              "filePattern": "public/images/autumn/home-opening-night-{version}.avif"
+            },
+            {
+              "format": "webp",
+              "mimeType": "image/webp",
+              "filePattern": "public/images/autumn/home-opening-night-{version}.webp"
+            },
+            {
+              "format": "jpeg",
+              "mimeType": "image/jpeg",
+              "filePattern": "public/images/autumn/home-opening-night-{version}.jpg"
+            },
+            {
+              "format": "png",
+              "mimeType": "image/png",
+              "filePattern": "public/images/autumn/home-opening-night-{version}.png"
+            },
+            {
+              "format": "gif",
+              "mimeType": "image/gif",
+              "filePattern": "public/images/autumn/home-opening-night-{version}.gif"
+            },
+            {
+              "format": "svg",
+              "mimeType": "image/svg+xml",
+              "filePattern": "public/images/autumn/home-opening-night-{version}.svg"
             }
           ]
         }
@@ -61,13 +110,18 @@
       "id": "home-continuation",
       "scene": "home",
       "slot": "continuation",
-      "type": "image",
-      "displayMode": "background",
+      "type": "visual",
+      "displayMode": "auto",
       "fit": "cover",
       "variants": {
         "day": {
           "activeVersion": "01",
           "sources": [
+            {
+              "format": "jpeg",
+              "mimeType": "image/jpeg",
+              "filePattern": "public/images/autumn/home-continuation-day-{version}.jpg"
+            },
             {
               "format": "avif",
               "mimeType": "image/avif",
@@ -79,15 +133,40 @@
               "filePattern": "public/images/autumn/home-continuation-day-{version}.webp"
             },
             {
-              "format": "jpeg",
-              "mimeType": "image/jpeg",
-              "filePattern": "public/images/autumn/home-continuation-day-{version}.jpg"
+              "format": "png",
+              "mimeType": "image/png",
+              "filePattern": "public/images/autumn/home-continuation-day-{version}.png"
+            },
+            {
+              "format": "gif",
+              "mimeType": "image/gif",
+              "filePattern": "public/images/autumn/home-continuation-day-{version}.gif"
+            },
+            {
+              "format": "svg",
+              "mimeType": "image/svg+xml",
+              "filePattern": "public/images/autumn/home-continuation-day-{version}.svg"
+            },
+            {
+              "format": "mp4",
+              "mimeType": "video/mp4",
+              "filePattern": "public/videos/autumn/home-continuation-day-{version}.mp4"
+            },
+            {
+              "format": "webm",
+              "mimeType": "video/webm",
+              "filePattern": "public/videos/autumn/home-continuation-day-{version}.webm"
             }
           ]
         },
         "night": {
           "activeVersion": "01",
           "sources": [
+            {
+              "format": "jpeg",
+              "mimeType": "image/jpeg",
+              "filePattern": "public/images/autumn/home-continuation-night-{version}.jpg"
+            },
             {
               "format": "avif",
               "mimeType": "image/avif",
@@ -99,15 +178,36 @@
               "filePattern": "public/images/autumn/home-continuation-night-{version}.webp"
             },
             {
-              "format": "jpeg",
-              "mimeType": "image/jpeg",
-              "filePattern": "public/images/autumn/home-continuation-night-{version}.jpg"
+              "format": "png",
+              "mimeType": "image/png",
+              "filePattern": "public/images/autumn/home-continuation-night-{version}.png"
+            },
+            {
+              "format": "gif",
+              "mimeType": "image/gif",
+              "filePattern": "public/images/autumn/home-continuation-night-{version}.gif"
+            },
+            {
+              "format": "svg",
+              "mimeType": "image/svg+xml",
+              "filePattern": "public/images/autumn/home-continuation-night-{version}.svg"
+            },
+            {
+              "format": "mp4",
+              "mimeType": "video/mp4",
+              "filePattern": "public/videos/autumn/home-continuation-night-{version}.mp4"
+            },
+            {
+              "format": "webm",
+              "mimeType": "video/webm",
+              "filePattern": "public/videos/autumn/home-continuation-night-{version}.webm"
             }
           ]
         }
       }
     }
   ],
+
   "audio": [
     {
       "id": "home-music",
@@ -116,6 +216,9 @@
       "type": "music",
       "loop": true,
       "startPolicy": "user-activation",
+      "gain": 0.55,
+      "fadeInMs": 5000,
+      "fadeOutMs": 4000,
       "variants": {
         "day": {
           "activeVersion": "01",
@@ -124,6 +227,16 @@
               "format": "mp3",
               "mimeType": "audio/mpeg",
               "filePattern": "public/music/autumn/home-music-day-{version}.mp3"
+            },
+            {
+              "format": "ogg",
+              "mimeType": "audio/ogg",
+              "filePattern": "public/music/autumn/home-music-day-{version}.ogg"
+            },
+            {
+              "format": "wav",
+              "mimeType": "audio/wav",
+              "filePattern": "public/music/autumn/home-music-day-{version}.wav"
             }
           ]
         },
@@ -134,6 +247,16 @@
               "format": "mp3",
               "mimeType": "audio/mpeg",
               "filePattern": "public/music/autumn/home-music-night-{version}.mp3"
+            },
+            {
+              "format": "ogg",
+              "mimeType": "audio/ogg",
+              "filePattern": "public/music/autumn/home-music-night-{version}.ogg"
+            },
+            {
+              "format": "wav",
+              "mimeType": "audio/wav",
+              "filePattern": "public/music/autumn/home-music-night-{version}.wav"
             }
           ]
         }
@@ -146,6 +269,9 @@
       "type": "ambience",
       "loop": true,
       "startPolicy": "user-activation",
+      "gain": 0.35,
+      "fadeInMs": 7000,
+      "fadeOutMs": 5000,
       "variants": {
         "day": {
           "activeVersion": "01",
@@ -154,6 +280,16 @@
               "format": "mp3",
               "mimeType": "audio/mpeg",
               "filePattern": "public/sounds/autumn/home-ambience-day-{version}.mp3"
+            },
+            {
+              "format": "ogg",
+              "mimeType": "audio/ogg",
+              "filePattern": "public/sounds/autumn/home-ambience-day-{version}.ogg"
+            },
+            {
+              "format": "wav",
+              "mimeType": "audio/wav",
+              "filePattern": "public/sounds/autumn/home-ambience-day-{version}.wav"
             }
           ]
         },
@@ -164,6 +300,16 @@
               "format": "mp3",
               "mimeType": "audio/mpeg",
               "filePattern": "public/sounds/autumn/home-ambience-night-{version}.mp3"
+            },
+            {
+              "format": "ogg",
+              "mimeType": "audio/ogg",
+              "filePattern": "public/sounds/autumn/home-ambience-night-{version}.ogg"
+            },
+            {
+              "format": "wav",
+              "mimeType": "audio/wav",
+              "filePattern": "public/sounds/autumn/home-ambience-night-{version}.wav"
             }
           ]
         }
