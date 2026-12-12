@@ -4,6 +4,12 @@
   Mehrdad Moshtaqi Website
   Universal Media Engine
   Seasonal + Day/Night + Visual + Audio
+
+  Updated:
+  - Real image format detection
+  - Picture-based hero media
+  - Smart audio preloading
+  - Improved audio/video MIME types
 */
 
 (() => {
@@ -39,11 +45,14 @@
   let loadingRequest = 0;
   let audioUnlocked = false;
 
+  let audioPreloadEnabled = false;
+
   const audioSettings = {
     ...DEFAULT_AUDIO_SETTINGS
   };
 
   const existenceCache = new Map();
+  const imageSupportCache = new Map();
 
   const activeAudio = {
     music: new Map(),
@@ -53,6 +62,7 @@
   const heroVideo = document.querySelector(".hero-video");
   const gallery = document.querySelector(".gallery-section");
 
+  let heroPicture = null;
   let heroImage = null;
 
   // ==========================================
@@ -154,24 +164,129 @@
   }
 
   // ==========================================
-  // 3. BROWSER FORMAT SUPPORT
+  // 3. IMAGE FORMAT TEST DATA
   // ==========================================
 
-  function getBrowserMediaSupport(source, type) {
+  const IMAGE_TEST_DATA = {
+    avif:
+      "data:image/avif;base64,AAAAHGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZgAAAOptZXRhAAAAAAAAACFoZGxyAAAAAAAAAABwaWN0AAAAAAAAAAAAAAAAAAAAAA5waXRtAAAAAAABAAAAImlsb2MAAAAAREAAAQABAAAAAAEOAAEAAAAAAAAAEgAAACNpaW5mAAAAAAABAAAAFWluZmUCAAAAAAEAAGF2MDEAAAAAamlwcnAAAABLaXBjbwAAABNjb2xybmNseAABAA0ABoAAAAAMYXYxQ4EgAgAAAAAUaXNwZQAAAAAAAAABAAAAAQAAABBwaXhpAAAAAAMICAgAAAAXaXBtYQAAAAAAAAABAAEEAYIDBAAAABptZGF0EgAKBzgABhAQ0GkyBRAAAAtA",
+
+    webp:
+      "data:image/webp;base64,UklGRj4AAABXRUJQVlA4TDIAAAAvD8ADEAoFbRs5YJ/k87vxE0DUnqLkpuv9nwC2jsvM5URySxFwzycsyb30B/TYAhVbAQ==",
+
+    gif:
+      "data:image/gif;base64,R0lGODdhAQABAIABAICAgP///ywAAAAAAQABAAACAkQBADs=",
+
+    jpeg:
+      "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA",
+
+    jpg:
+      "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA",
+
+    png:
+      "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+
+    svg:
+      "data:image/svg+xml," +
+      encodeURIComponent(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"><rect width="1" height="1" fill="#000"/></svg>'
+      )
+  };
+
+  // ==========================================
+  // 4. REAL IMAGE FORMAT SUPPORT
+  // ==========================================
+
+  function testImageFormat(format) {
+    format = String(format).toLowerCase();
+
+    if (imageSupportCache.has(format)) {
+      return imageSupportCache.get(format);
+    }
+
+    const testData = IMAGE_TEST_DATA[format];
+
+    if (!testData) {
+      // No valid test fixture available.
+      // Keep legacy format recognition for
+      // formats without a dedicated test image.
+
+      return Promise.resolve(isImageFormat(format));
+    }
+
+    const result = new Promise(resolve => {
+      const img = new Image();
+
+      img.onload = () => {
+        resolve(
+          img.naturalWidth > 0 &&
+          img.naturalHeight > 0
+        );
+      };
+
+      img.onerror = () => {
+        resolve(false);
+      };
+
+      img.src = testData;
+    });
+
+    imageSupportCache.set(format, result);
+
+    return result;
+  }
+
+  // ==========================================
+  // 5. BROWSER FORMAT SUPPORT
+  // ==========================================
+
+  function getVideoMimeType(format) {
+    const mimeTypes = {
+      mp4: "video/mp4",
+      webm: 'video/webm; codecs="vp9,opus"',
+      ogv: "video/ogg",
+      ogg: "video/ogg",
+      mov: "video/quicktime",
+      m4v: "video/x-m4v"
+    };
+
+    return mimeTypes[format] || "";
+  }
+
+  function getAudioMimeType(format) {
+    const mimeTypes = {
+      mp3: "audio/mpeg",
+      ogg: 'audio/ogg; codecs="opus"',
+      oga: 'audio/ogg; codecs="opus"',
+      opus: 'audio/ogg; codecs="opus"',
+      wav: "audio/wav",
+      m4a: "audio/mp4",
+      aac: "audio/aac",
+      flac: "audio/flac",
+      webm: 'audio/webm; codecs="opus"'
+    };
+
+    return mimeTypes[format] || "";
+  }
+
+  async function getBrowserMediaSupport(source, type) {
     if (!source) return false;
 
     const format = String(
-      source.format || getFileExtension(source.filePattern)
+      source.format ||
+      getFileExtension(source.filePattern)
     ).toLowerCase();
 
     if (type === "image") {
-      return isImageFormat(format);
+      return await testImageFormat(format);
     }
 
     if (type === "video") {
       const video = document.createElement("video");
 
-      const mimeType = source.mimeType || "";
+      const mimeType =
+        source.mimeType ||
+        getVideoMimeType(format);
 
       if (!mimeType) {
         return isVideoFormat(format);
@@ -183,7 +298,9 @@
     if (type === "audio") {
       const audio = document.createElement("audio");
 
-      const mimeType = source.mimeType || "";
+      const mimeType =
+        source.mimeType ||
+        getAudioMimeType(format);
 
       if (!mimeType) {
         return isAudioFormat(format);
@@ -196,7 +313,7 @@
   }
 
   // ==========================================
-  // 4. CHECK FILE AVAILABILITY
+  // 6. CHECK FILE AVAILABILITY
   // ==========================================
 
   async function fileExists(path) {
@@ -228,7 +345,7 @@
   }
 
   // ==========================================
-  // 5. SELECT BEST AVAILABLE MEDIA SOURCE
+  // 7. SELECT BEST AVAILABLE MEDIA SOURCE
   // ==========================================
 
   async function selectMediaSource(setting, type) {
@@ -262,7 +379,7 @@
         continue;
       }
 
-      if (!getBrowserMediaSupport(source, type)) {
+      if (!await getBrowserMediaSupport(source, type)) {
         continue;
       }
 
@@ -272,11 +389,21 @@
         continue;
       }
 
+      const format = String(
+        source.format || getFileExtension(path)
+      ).toLowerCase();
+
       return {
         path,
         type,
-        format: source.format,
-        mimeType: source.mimeType || ""
+        format,
+        mimeType:
+          source.mimeType ||
+          (type === "audio"
+            ? getAudioMimeType(format)
+            : type === "video"
+              ? getVideoMimeType(format)
+              : "")
       };
     }
 
@@ -284,7 +411,64 @@
   }
 
   // ==========================================
-  // 6. LOAD SEASON CONFIGURATION
+  // 8. SELECT ALL AVAILABLE IMAGE SOURCES
+  // ==========================================
+
+  async function selectAvailableImageSources(setting) {
+    if (!setting || !Array.isArray(setting.sources)) {
+      return [];
+    }
+
+    const version = normalizeVersion(
+      setting.activeVersion
+    );
+
+    if (!version) return [];
+
+    const results = [];
+
+    for (const source of setting.sources) {
+      if (!source || !source.filePattern) continue;
+
+      const format = String(
+        source.format ||
+        getFileExtension(source.filePattern)
+      ).toLowerCase();
+
+      if (getMediaType(format) !== "image") {
+        continue;
+      }
+
+      const path = getVersionPath(
+        source.filePattern,
+        version
+      );
+
+      if (!path) continue;
+
+      if (!await getBrowserMediaSupport(source, "image")) {
+        continue;
+      }
+
+      if (!await fileExists(path)) {
+        continue;
+      }
+
+      results.push({
+        path,
+        type: "image",
+        format,
+        mimeType: "image/" + (
+          format === "jpg" ? "jpeg" : format
+        )
+      });
+    }
+
+    return results;
+  }
+
+  // ==========================================
+  // 9. LOAD SEASON CONFIGURATION
   // ==========================================
 
   async function loadSeasonConfig(season) {
@@ -322,21 +506,15 @@
   }
 
   // ==========================================
-  // 7. GET VISUAL MEDIA REGISTRY
+  // 10. GET VISUAL MEDIA REGISTRY
   // ==========================================
 
   function getVisualRegistry(config) {
     const registry = [];
 
-    // Preferred structure:
-    // config.visuals
-
     if (Array.isArray(config.visuals)) {
       registry.push(...config.visuals);
     }
-
-    // Compatibility with the earlier structure:
-    // config.home.visuals
 
     if (
       config.home &&
@@ -365,15 +543,25 @@
   }
 
   // ==========================================
-  // 8. HERO IMAGE CREATION
+  // 11. HERO PICTURE CREATION
   // ==========================================
 
   function createHeroImage() {
-    if (heroImage) return heroImage;
+    if (heroPicture) return heroPicture;
 
     if (!heroVideo || !heroVideo.parentElement) {
       return null;
     }
+
+    heroPicture = document.createElement("picture");
+
+    heroPicture.className = "hero-picture";
+
+    heroPicture.style.width = "100%";
+    heroPicture.style.height = "100%";
+    heroPicture.style.position = "absolute";
+    heroPicture.style.inset = "0";
+    heroPicture.style.display = "none";
 
     heroImage = document.createElement("img");
 
@@ -386,26 +574,22 @@
       "true"
     );
 
-    // Keep the image aligned with the existing
-    // hero video element.
-
     heroImage.style.width = "100%";
     heroImage.style.height = "100%";
     heroImage.style.objectFit = "cover";
-    heroImage.style.position = "absolute";
-    heroImage.style.inset = "0";
-    heroImage.style.display = "none";
+
+    heroPicture.appendChild(heroImage);
 
     heroVideo.parentElement.insertBefore(
-      heroImage,
+      heroPicture,
       heroVideo
     );
 
-    return heroImage;
+    return heroPicture;
   }
 
   // ==========================================
-  // 9. UPDATE HERO VISUAL
+  // 12. UPDATE HERO VISUAL
   // ==========================================
 
   async function updateHeroVisual(config, theme) {
@@ -423,9 +607,8 @@
 
     if (!setting) return;
 
-    const imageSource = await selectMediaSource(
-      setting,
-      "image"
+    const imageSources = await selectAvailableImageSources(
+      setting
     );
 
     const videoSource = await selectMediaSource(
@@ -433,8 +616,7 @@
       "video"
     );
 
-    // Prefer the first supported and available
-    // source in the manifest's source order.
+    const imageSource = imageSources[0] || null;
 
     const selected = await selectPreferredVisual(
       setting,
@@ -448,19 +630,59 @@
     }
 
     if (selected.type === "image") {
-      const image = createHeroImage();
+      const picture = createHeroImage();
 
-      if (!image) return;
+      if (!picture || !heroImage) return;
 
-      image.src = selected.path;
-      image.style.display = "block";
+      // Remove old source elements.
+      // The final img remains as fallback.
+
+      picture.querySelectorAll("source").forEach(
+        source => source.remove()
+      );
+
+      const fallback =
+        imageSources.find(source =>
+          ["jpg", "jpeg", "png"].includes(source.format)
+        ) || imageSources[imageSources.length - 1];
+
+      if (!fallback) return;
+
+      // Build picture sources in manifest order.
+      // Browser chooses the first supported source.
+
+      const preferredSources = imageSources.filter(
+        source => source.path !== fallback.path
+      );
+
+      for (const media of preferredSources) {
+        const source = document.createElement("source");
+
+        source.type = media.mimeType;
+        source.srcset = media.path;
+
+        picture.insertBefore(
+          source,
+          heroImage
+        );
+      }
+
+      // Final fallback image
+      heroImage.src = fallback.path;
+
+      picture.style.display = "block";
 
       if (heroVideo) {
         heroVideo.pause();
         heroVideo.style.display = "none";
       }
 
-      log("Hero image selected:", selected.path);
+      log(
+        "Hero picture selected:",
+        preferredSources.map(source => source.path),
+        "Fallback:",
+        fallback.path
+      );
 
       return;
     }
@@ -473,8 +695,8 @@
         return;
       }
 
-      if (heroImage) {
-        heroImage.style.display = "none";
+      if (heroPicture) {
+        heroPicture.style.display = "none";
       }
 
       heroVideo.style.display = "";
@@ -525,25 +747,11 @@
       const type = getMediaType(format);
 
       if (type === "image" && imageSource) {
-        if (
-          getVersionPath(
-            source.filePattern,
-            setting.activeVersion
-          ) === imageSource.path
-        ) {
-          return imageSource;
-        }
+        return imageSource;
       }
 
       if (type === "video" && videoSource) {
-        if (
-          getVersionPath(
-            source.filePattern,
-            setting.activeVersion
-          ) === videoSource.path
-        ) {
-          return videoSource;
-        }
+        return videoSource;
       }
     }
 
@@ -551,7 +759,7 @@
   }
 
   // ==========================================
-  // 10. UPDATE HOME CONTINUATION
+  // 13. UPDATE HOME CONTINUATION
   // ==========================================
 
   async function updateContinuationVisual(config, theme) {
@@ -646,7 +854,7 @@
   }
 
   // ==========================================
-  // 11. UNIVERSAL VISUAL SLOTS
+  // 14. UNIVERSAL VISUAL SLOTS
   // ==========================================
 
   async function updateUniversalVisuals(config, theme) {
@@ -654,8 +862,6 @@
 
     for (const item of registry) {
       if (!item || !item.slot) continue;
-
-      // Home visuals are handled separately.
 
       if (
         item.slot === "home.hero" ||
@@ -738,7 +944,7 @@
   }
 
   // ==========================================
-  // 12. UPDATE ALL VISUAL MEDIA
+  // 15. UPDATE ALL VISUAL MEDIA
   // ==========================================
 
   async function updateVisualMedia(config, theme) {
@@ -756,7 +962,7 @@
   }
 
   // ==========================================
-  // 13. AUDIO SOURCE SELECTION
+  // 16. AUDIO SOURCE SELECTION
   // ==========================================
 
   async function selectAudioSource(setting) {
@@ -769,7 +975,7 @@
   }
 
   function getAudioRegistry(config, type) {
-    if (!config.audio) return [];
+    if (!config || !config.audio) return [];
 
     const registry = config.audio[type];
 
@@ -779,7 +985,7 @@
   }
 
   // ==========================================
-  // 14. AUDIO VOLUME MANAGEMENT
+  // 17. AUDIO VOLUME MANAGEMENT
   // ==========================================
 
   function getAudioVolume(type, trackGain = 1) {
@@ -805,7 +1011,7 @@
   }
 
   // ==========================================
-  // 15. AUDIO FADE
+  // 18. AUDIO FADE
   // ==========================================
 
   function fadeAudio(
@@ -848,7 +1054,7 @@
   }
 
   // ==========================================
-  // 16. STOP AUDIO TRACK
+  // 19. STOP AUDIO TRACK
   // ==========================================
 
   function stopAudioTrack(type, id) {
@@ -875,7 +1081,7 @@
   }
 
   // ==========================================
-  // 17. PLAY AUDIO TRACK
+  // 20. PLAY AUDIO TRACK
   // ==========================================
 
   async function playAudioTrack(
@@ -919,7 +1125,13 @@
 
     audio.src = selected.path;
 
-    audio.preload = "auto";
+    // Smart preload:
+    // No automatic download by default.
+    // PresenceDirector can enable it later.
+
+    audio.preload = audioPreloadEnabled
+      ? "auto"
+      : "none";
 
     const playback = item.playback || {};
 
@@ -933,6 +1145,8 @@
         : 1;
 
     audio.dataset.mediaPath = selected.path;
+
+    audio.dataset.trackId = item.id;
 
     audio.volume = 0;
 
@@ -966,7 +1180,103 @@
   }
 
   // ==========================================
-  // 18. UPDATE AUDIO COLLECTION
+  // 21. SMART AUDIO PRELOADING
+  // ==========================================
+
+  async function preloadAudio() {
+    if (!currentConfig || !currentTheme) {
+      return false;
+    }
+
+    audioPreloadEnabled = true;
+
+    const types = ["music", "ambience"];
+
+    const preloadTasks = [];
+
+    for (const type of types) {
+      const items = getAudioRegistry(
+        currentConfig,
+        type
+      );
+
+      for (const item of items) {
+        if (
+          item.scene &&
+          item.scene !== currentScene
+        ) {
+          continue;
+        }
+
+        const setting = item[currentTheme];
+
+        if (!setting) continue;
+
+        preloadTasks.push(
+          (async () => {
+            const selected = await selectAudioSource(setting);
+
+            if (!selected) return;
+
+            let audio = activeAudio[type].get(item.id);
+
+            if (!audio) {
+              audio = new Audio();
+
+              audio.src = selected.path;
+
+              audio.preload = "auto";
+
+              audio.dataset.mediaPath = selected.path;
+
+              audio.dataset.trackId = item.id;
+
+              audio.loop =
+                (item.playback || {}).loop !== false;
+
+              audio.volume = 0;
+
+              activeAudio[type].set(item.id, audio);
+
+            } else {
+              audio.preload = "auto";
+            }
+
+            // Explicitly request browser preloading.
+            audio.load();
+
+          })()
+        );
+      }
+    }
+
+    await Promise.all(preloadTasks);
+
+    log("Audio preloading prepared.");
+
+    return true;
+  }
+
+  // ==========================================
+  // 22. RESET SMART AUDIO PRELOADING
+  // ==========================================
+
+  function disableAudioPreloading() {
+    audioPreloadEnabled = false;
+
+    for (const type of ["music", "ambience"]) {
+      for (const audio of activeAudio[type].values()) {
+        if (audio.paused) {
+          audio.preload = "none";
+        }
+      }
+    }
+
+    log("Audio preloading disabled.");
+  }
+
+  // ==========================================
+  // 23. UPDATE AUDIO COLLECTION
   // ==========================================
 
   async function updateAudioCollection(
@@ -1008,7 +1318,7 @@
   }
 
   // ==========================================
-  // 19. UPDATE ALL AUDIO
+  // 24. UPDATE ALL AUDIO
   // ==========================================
 
   async function updateAudio(config, theme) {
@@ -1032,7 +1342,7 @@
   }
 
   // ==========================================
-  // 20. ACTIVATE SOUND
+  // 25. ACTIVATE SOUND
   // ==========================================
 
   async function activateSound() {
@@ -1053,7 +1363,7 @@
   }
 
   // ==========================================
-  // 21. DISABLE SOUND
+  // 26. DISABLE SOUND
   // ==========================================
 
   function disableSound() {
@@ -1069,7 +1379,7 @@
   }
 
   // ==========================================
-  // 22. UPDATE MASTER VOLUMES
+  // 27. UPDATE MASTER VOLUMES
   // ==========================================
 
   function updateMasterVolumes() {
@@ -1119,7 +1429,7 @@
   }
 
   // ==========================================
-  // 23. CHANGE AUDIO SCENE
+  // 28. CHANGE AUDIO SCENE
   // ==========================================
 
   async function setScene(scene) {
@@ -1147,7 +1457,7 @@
   }
 
   // ==========================================
-  // 24. ENVIRONMENT CHANGE HANDLER
+  // 29. ENVIRONMENT CHANGE HANDLER
   // ==========================================
 
   async function handleEnvironmentChange(event) {
@@ -1181,9 +1491,6 @@
           state.season
         );
       }
-
-      // Ignore old requests if a newer
-      // environment update has started.
 
       if (requestId !== loadingRequest) {
         return;
@@ -1224,7 +1531,7 @@
   }
 
   // ==========================================
-  // 25. PUBLIC API
+  // 30. PUBLIC API
   // ==========================================
 
   window.SiteMedia = {
@@ -1235,9 +1542,13 @@
         theme: currentTheme,
         scene: currentScene,
         config: currentConfig,
+
         audio: {
           enabled: audioSettings.enabled,
           unlocked: audioUnlocked,
+
+          preloadEnabled: audioPreloadEnabled,
+
           musicVolume: audioSettings.musicVolume,
           ambienceVolume: audioSettings.ambienceVolume
         }
@@ -1270,6 +1581,12 @@
 
     setAmbienceVolume,
 
+    // Smart audio preload
+
+    preloadAudio,
+
+    disableAudioPreloading,
+
     // Scene control
 
     setScene,
@@ -1300,18 +1617,25 @@
       );
     },
 
-    // Clear cached file availability.
-    // Useful after uploading new media.
+    // Clear cached file availability
 
     clearFileCache() {
       existenceCache.clear();
 
       log("Media availability cache cleared.");
+    },
+
+    // Clear cached image format tests
+
+    clearImageSupportCache() {
+      imageSupportCache.clear();
+
+      log("Image support cache cleared.");
     }
   };
 
   // ==========================================
-  // 26. INITIALIZATION
+  // 31. INITIALIZATION
   // ==========================================
 
   window.addEventListener(
