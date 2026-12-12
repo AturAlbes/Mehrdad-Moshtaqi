@@ -3,20 +3,26 @@
 /*
   Mehrdad Moshtaqi Website
   Adaptive Soundscape Engine
-  Version 1.0
+  Version 1.2
 
   Responsibilities:
   - Music, ambience and sound effects
-  - Adaptive Audio Ducking
+  - Per-track Adaptive Audio Ducking
   - Smooth volume transitions
   - Scene-based audio management
   - One-shot and looping audio
-  - Per-track cooldowns
+  - Per-track cooldowns (after playback end)
+  - LRU Buffer Cache (maximum 5 buffers)
   - Web Audio API
+  - Audio Preloading
 */
 
 (() => {
   "use strict";
+
+  // ==========================================
+  // DEFAULT SETTINGS
+  // ==========================================
 
   const DEFAULTS = {
     masterVolume: 1,
@@ -39,6 +45,12 @@
       duration: 5
     }
   };
+
+  const MAX_BUFFER_CACHE = 5;
+
+  // ==========================================
+  // AUDIO ENGINE STATE
+  // ==========================================
 
   let audioContext = null;
   let masterGain = null;
@@ -68,7 +80,13 @@
   let loadedBuffers = new Map();
 
   let duckingActive = false;
+  let activeDuckingTrack = null;
+
   let sceneTransitioning = false;
+
+  // ==========================================
+  // UTILITIES
+  // ==========================================
 
   const clamp = (value, min = 0, max = 1) =>
     Math.min(max, Math.max(min, Number(value) || 0));
@@ -102,6 +120,10 @@
       parameter.setValueAtTime(target, time);
     }
   }
+
+  // ==========================================
+  // AUDIO GRAPH
+  // ==========================================
 
   function createAudioGraph() {
     audioContext = new (
@@ -147,6 +169,10 @@
 
     return result;
   }
+
+  // ==========================================
+  // AUDIO BUS MANAGEMENT
+  // ==========================================
 
   function getBus(type) {
     switch (type) {
@@ -196,34 +222,72 @@
     }
   }
 
+  // ==========================================
+  // LRU BUFFER CACHE
+  // Maximum 5 buffers
+  // ==========================================
+
   async function loadBuffer(url) {
     if (!initialized) {
       throw new Error("Audio engine is not initialized.");
     }
 
     if (loadedBuffers.has(url)) {
-      return loadedBuffers.get(url);
+      const buffer = loadedBuffers.get(url);
+
+      // Refresh recently used buffer
+      loadedBuffers.delete(url);
+      loadedBuffers.set(url, buffer);
+
+      return buffer;
     }
 
     const response = await fetch(url);
 
     if (!response.ok) {
-      throw new Error("Audio file could not be loaded: " + url);
+      throw new Error(
+        "Audio file could not be loaded: " + url
+      );
     }
 
     const data = await response.arrayBuffer();
 
     const buffer = await audioContext.decodeAudioData(data);
 
+    // Remove least recently used buffer
+    if (loadedBuffers.size >= MAX_BUFFER_CACHE) {
+      const oldestKey = loadedBuffers.keys().next().value;
+
+      loadedBuffers.delete(oldestKey);
+    }
+
     loadedBuffers.set(url, buffer);
 
     return buffer;
   }
 
+  // ==========================================
+  // AUDIO PRELOADING
+  // ==========================================
+
+  async function preloadTrack(src) {
+    if (!src) {
+      throw new Error("Audio source is required.");
+    }
+
+    return loadBuffer(src);
+  }
+
+  // ==========================================
+  // COOLDOWN MANAGEMENT
+  // ==========================================
+
   function isCoolingDown(id) {
     const until = cooldowns.get(id);
 
-    return Boolean(until && Date.now() < until);
+    return Boolean(
+      until && Date.now() < until
+    );
   }
 
   function startCooldown(id, duration = 0) {
@@ -235,28 +299,42 @@
     }
   }
 
-  function applyDucking(enabled, duration) {
+  // ==========================================
+  // PER-TRACK DUCKING
+  // ==========================================
+
+  function applyDucking(track, enabled, duration) {
     if (!initialized) return;
 
-    if (!DEFAULTS.ducking.enabled) return;
+    if (enabled && !DEFAULTS.ducking.enabled) {
+      return;
+    }
+
+    const settings = track?.settings?.duckOthers;
+
+    if (enabled && !settings) {
+      return;
+    }
 
     duckingActive = enabled;
 
-    const settings = DEFAULTS.ducking;
+    activeDuckingTrack = enabled
+      ? track.id
+      : null;
 
     const ambienceTarget = enabled
-      ? settings.ambienceLevel
+      ? clamp(settings.ambienceLevel)
       : 1;
 
     const effectsTarget = enabled
-      ? settings.effectsLevel
+      ? clamp(settings.effectsLevel)
       : 1;
 
     const fadeTime = duration !== undefined
-      ? duration
+      ? Math.max(0, duration)
       : enabled
         ? settings.attack
-        : settings.release;
+        : DEFAULTS.ducking.release;
 
     setGain(
       ambienceBus,
@@ -271,11 +349,19 @@
     );
   }
 
+  // ==========================================
+  // BUS VOLUME UPDATE
+  // ==========================================
+
   function updateBusVolumes(duration = 0.5) {
     if (!initialized) return;
 
+    const duckTrack = activeDuckingTrack
+      ? activeMusic.get(activeDuckingTrack)
+      : null;
+
     const duck = duckingActive
-      ? DEFAULTS.ducking
+      ? duckTrack?.settings?.duckOthers
       : null;
 
     setGain(
@@ -307,6 +393,10 @@
     );
   }
 
+  // ==========================================
+  // TRACK PLAYBACK
+  // ==========================================
+
   async function playTrack(type, settings = {}) {
     if (!initialized || !audioEnabled || !unlocked) {
       return false;
@@ -322,7 +412,7 @@
       cooldown = 0,
       scene = currentScene,
       delay = 0,
-      duckOthers = false,
+      duckOthers = null,
       priority = 0,
       interruptible = true,
       playbackRate = 1,
@@ -330,7 +420,9 @@
     } = settings;
 
     if (!id || !src) {
-      throw new Error("Track id and src are required.");
+      throw new Error(
+        "Track id and src are required."
+      );
     }
 
     if (isCoolingDown(id)) {
@@ -347,9 +439,15 @@
       return false;
     }
 
+    // Load audio buffer
     const buffer = await loadBuffer(src);
 
+    // Validate state after async loading
     if (!audioEnabled || scene !== currentScene) {
+      return false;
+    }
+
+    if (collection.has(id) || isCoolingDown(id)) {
       return false;
     }
 
@@ -358,6 +456,7 @@
 
     source.buffer = buffer;
     source.loop = Boolean(loop);
+
     source.playbackRate.value = clamp(
       playbackRate,
       0.25,
@@ -367,42 +466,94 @@
     source.connect(trackGain);
     trackGain.connect(getBus(type));
 
+    // Normalize individual ducking profile
+    const duckingProfile = duckOthers &&
+      typeof duckOthers === "object"
+      ? {
+          ambienceLevel: clamp(
+            duckOthers.ambienceLevel ?? DEFAULTS.ducking.ambienceLevel
+          ),
+
+          effectsLevel: clamp(
+            duckOthers.effectsLevel ?? DEFAULTS.ducking.effectsLevel
+          ),
+
+          attack: Math.max(
+            0,
+            Number(
+              duckOthers.attack ?? DEFAULTS.ducking.attack
+            ) || 0
+          ),
+
+          release: Math.max(
+            0,
+            Number(
+              duckOthers.release ?? DEFAULTS.ducking.release
+            ) || 0
+          )
+        }
+      : null;
+
     const track = {
       id,
       type,
       source,
       gain: trackGain,
+
       settings: {
         volume: clamp(volume),
         fadeOut,
         cooldown,
         priority,
         interruptible,
-        duckOthers
+        duckOthers: duckingProfile
       },
+
       startedAt: Date.now(),
       stopping: false
     };
 
     collection.set(id, track);
 
+    // ========================================
+    // PLAYBACK END
+    // ========================================
+
     source.onended = () => {
       if (collection.get(id) === track) {
         collection.delete(id);
       }
 
+      // Cooldown starts after playback ends
+      startCooldown(id, cooldown);
+
       if (typeof onEnded === "function") {
         onEnded(id);
       }
 
+      // Restore or transfer ducking
       if (
         type === "music" &&
-        duckOthers &&
-        !hasDuckingMusic()
+        track.settings.duckOthers &&
+        activeDuckingTrack === id
       ) {
-        applyDucking(false);
+        const nextTrack = [...activeMusic.values()]
+          .find(item =>
+            item.settings.duckOthers &&
+            !item.stopping
+          );
+
+        if (nextTrack) {
+          applyDucking(nextTrack, true);
+        } else {
+          applyDucking(null, false);
+        }
       }
     };
+
+    // ========================================
+    // START PLAYBACK
+    // ========================================
 
     const startDelay = Math.max(0, delay);
 
@@ -414,33 +565,28 @@
       fadeIn
     );
 
-    if (type === "music" && duckOthers) {
-      applyDucking(true);
+    if (
+      type === "music" &&
+      track.settings.duckOthers
+    ) {
+      applyDucking(track, true);
     }
-
-    startCooldown(id, cooldown);
 
     return true;
   }
 
-  function hasDuckingMusic() {
-    for (const track of activeMusic.values()) {
-      if (
-        track.settings.duckOthers &&
-        !track.stopping
-      ) {
-        return true;
-      }
-    }
-
-    return false;
-  }
+  // ==========================================
+  // TRACK STOPPING
+  // ==========================================
 
   function stopTrack(type, id, duration) {
     const collection = getCollection(type);
+
     const track = collection.get(id);
 
-    if (!track || track.stopping) return false;
+    if (!track || track.stopping) {
+      return false;
+    }
 
     track.stopping = true;
 
@@ -460,18 +606,8 @@
     window.setTimeout(() => {
       try {
         track.source.stop();
-      } catch (_) {}
-
-      if (collection.get(id) === track) {
-        collection.delete(id);
-      }
-
-      if (
-        type === "music" &&
-        track.settings.duckOthers &&
-        !hasDuckingMusic()
-      ) {
-        applyDucking(false);
+      } catch (_) {
+        // Source may already have ended
       }
     }, fadeTime * 1000 + 80);
 
@@ -485,6 +621,10 @@
       stopTrack(type, id, duration);
     }
   }
+
+  // ==========================================
+  // PUBLIC PLAYBACK METHODS
+  // ==========================================
 
   async function playMusic(settings) {
     return playTrack("music", settings);
@@ -503,6 +643,10 @@
       ...settings
     });
   }
+
+  // ==========================================
+  // PUBLIC STOP METHODS
+  // ==========================================
 
   function stopMusic(id, duration) {
     if (id) {
@@ -534,14 +678,21 @@
     return true;
   }
 
-  async function setScene(
-    scene,
-    options = {}
-  ) {
+  // ==========================================
+  // SCENE MANAGEMENT
+  // ==========================================
+
+  async function setScene(scene, options = {}) {
     const {
       group = scene,
-      transitionDuration = DEFAULTS.transition.duration,
-      preserveRelatedAmbience = true
+
+      transitionDuration =
+        DEFAULTS.transition.duration,
+
+      preserveRelatedAmbience = true,
+
+      stopMusic: shouldStopMusic = true
+
     } = options;
 
     if (!scene || scene === currentScene) {
@@ -552,6 +703,7 @@
     sceneTransitioning = true;
 
     const previousGroup = currentSceneGroup;
+
     const sameGroup = previousGroup === group;
 
     const keepAmbience = (
@@ -566,28 +718,44 @@
       );
     }
 
-    stopCollection(
-      "music",
-      transitionDuration
-    );
+    // Music can optionally survive scene changes
+    if (shouldStopMusic) {
+      stopCollection(
+        "music",
+        transitionDuration
+      );
+    }
 
-    stopCollection(
-      "effects",
-      Math.min(1, transitionDuration)
-    );
+    // Stop only looping effects
+    for (const [id, track] of activeEffects) {
+      if (track.source.loop) {
+        stopTrack(
+          "effects",
+          id,
+          Math.min(1, transitionDuration)
+        );
+      }
+    }
 
     currentScene = scene;
     currentSceneGroup = group;
 
-    if (!hasDuckingMusic()) {
-      applyDucking(false, transitionDuration);
+    if (shouldStopMusic) {
+      applyDucking(
+        null,
+        false,
+        transitionDuration
+      );
     }
 
     window.setTimeout(() => {
       sceneTransitioning = false;
     }, transitionDuration * 1000);
-
   }
+
+  // ==========================================
+  // VOLUME CONTROLS
+  // ==========================================
 
   function setMusicVolume(value) {
     musicVolume = clamp(value);
@@ -609,18 +777,53 @@
     updateBusVolumes();
   }
 
+  // ==========================================
+  // GLOBAL DUCKING PROFILE
+  // ==========================================
+
   function setDuckingProfile(profile = {}) {
     Object.assign(
       DEFAULTS.ducking,
       profile
     );
 
-    if (duckingActive) {
-      applyDucking(true, profile.attack);
+    if (duckingActive && activeDuckingTrack) {
+      const track = activeMusic.get(activeDuckingTrack);
+
+      if (track) {
+        applyDucking(
+          track,
+          true,
+          profile.attack
+        );
+      }
     }
   }
 
+  // ==========================================
+  // ENGINE STATE
+  // ==========================================
+
   function getState() {
+    const currentTime = Date.now();
+
+    const cooldownState = {};
+
+    for (const [id, until] of cooldowns.entries()) {
+      const remaining = Math.max(
+        0,
+        (until - currentTime) / 1000
+      );
+
+      if (remaining > 0) {
+        cooldownState[id] = Number(
+          remaining.toFixed(2)
+        );
+      } else {
+        cooldowns.delete(id);
+      }
+    }
+
     return {
       initialized,
       unlocked,
@@ -631,6 +834,12 @@
 
       sceneTransitioning,
       duckingActive,
+
+      activeDuckingTrack,
+
+      bufferCacheSize: loadedBuffers.size,
+
+      cooldowns: cooldownState,
 
       volumes: {
         master: masterVolume,
@@ -646,6 +855,10 @@
       }
     };
   }
+
+  // ==========================================
+  // ENGINE ENABLE / DISABLE
+  // ==========================================
 
   async function enable() {
     const success = await unlock();
@@ -666,11 +879,20 @@
     stopCollection("effects", 0.3);
   }
 
+  // ==========================================
+  // BUFFER CACHE MANAGEMENT
+  // ==========================================
+
   function clearBufferCache() {
     loadedBuffers.clear();
   }
 
+  // ==========================================
+  // PUBLIC API
+  // ==========================================
+
   window.MMehrdadAudio = Object.freeze({
+
     initialize,
     unlock,
     enable,
@@ -679,6 +901,8 @@
     playMusic,
     playAmbience,
     playEffect,
+
+    preloadTrack,
 
     stopMusic,
     stopAmbience,
@@ -695,6 +919,7 @@
 
     getState,
     clearBufferCache
+
   });
 
 })();
