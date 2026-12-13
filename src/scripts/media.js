@@ -1,15 +1,27 @@
 
 
+
 /*
   Mehrdad Moshtaqi Website
-  Universal Media Engine
-  Seasonal + Day/Night + Visual + Audio
+  Universal Visual Media Engine
 
-  Updated:
-  - Real image format detection
-  - Picture-based hero media
-  - Smart audio preloading
-  - Improved audio/video MIME types
+  Responsibilities:
+  - Seasonal visual media selection
+  - Astronomical season configuration integration
+  - Day / Night visual selection
+  - Image and video format detection
+  - Automatic media version selection
+  - Hero image / video management
+  - Home continuation image / video management
+  - Universal visual slots
+  - Safe asynchronous updates
+  - Stale request protection
+
+  Audio:
+  - No audio playback in this file.
+  - No audio preloading in this file.
+  - No audio volume management in this file.
+  - MMehrdadAudio remains the sole audio engine.
 */
 
 (() => {
@@ -28,36 +40,23 @@
     "autumn"
   ];
 
-  const THEMES = ["day", "night"];
-
-  const DEFAULT_AUDIO_SETTINGS = {
-    enabled: false,
-    musicVolume: 0.65,
-    ambienceVolume: 0.75,
-    fadeDuration: 5000
-  };
+  const THEMES = [
+    "day",
+    "night"
+  ];
 
   let currentConfig = null;
   let currentSeason = null;
   let currentTheme = null;
   let currentScene = "home";
 
+  // Prevent outdated environment requests
+  // from replacing newer media.
   let loadingRequest = 0;
-  let audioUnlocked = false;
-
-  let audioPreloadEnabled = false;
-
-  const audioSettings = {
-    ...DEFAULT_AUDIO_SETTINGS
-  };
+  let visualRequest = 0;
 
   const existenceCache = new Map();
   const imageSupportCache = new Map();
-
-  const activeAudio = {
-    music: new Map(),
-    ambience: new Map()
-  };
 
   const heroVideo = document.querySelector(".hero-video");
   const gallery = document.querySelector(".gallery-section");
@@ -86,7 +85,11 @@
   }
 
   function normalizeVersion(version) {
-    if (version === undefined || version === null) {
+    if (
+      version === undefined ||
+      version === null ||
+      version === ""
+    ) {
       return null;
     }
 
@@ -107,9 +110,11 @@
   function getFileExtension(path) {
     if (!path) return "";
 
-    const cleanPath = path.split("?")[0];
+    const cleanPath = String(path).split("?")[0];
 
-    const match = cleanPath.match(/\.([a-zA-Z0-9]+)$/);
+    const match = cleanPath.match(
+      /\.([a-zA-Z0-9]+)$/
+    );
 
     return match
       ? match[1].toLowerCase()
@@ -141,26 +146,28 @@
     ].includes(String(format).toLowerCase());
   }
 
-  function isAudioFormat(format) {
-    return [
-      "mp3",
-      "ogg",
-      "oga",
-      "opus",
-      "wav",
-      "m4a",
-      "aac",
-      "flac",
-      "webm"
-    ].includes(String(format).toLowerCase());
-  }
-
   function getMediaType(format) {
-    if (isImageFormat(format)) return "image";
-    if (isVideoFormat(format)) return "video";
-    if (isAudioFormat(format)) return "audio";
+    if (isImageFormat(format)) {
+      return "image";
+    }
+
+    if (isVideoFormat(format)) {
+      return "video";
+    }
 
     return "unknown";
+  }
+
+  function isCurrentVisualRequest(requestId) {
+    return requestId === visualRequest;
+  }
+
+  function isCurrentEnvironmentRequest(requestId) {
+    return requestId === loadingRequest;
+  }
+
+  function createCssUrl(path) {
+    return `url(${JSON.stringify(path)})`;
   }
 
   // ==========================================
@@ -169,7 +176,7 @@
 
   const IMAGE_TEST_DATA = {
     avif:
-      "data:image/avif;base64,AAAAHGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZgAAAOptZXRhAAAAAAAAACFoZGxyAAAAAAAAAABwaWN0AAAAAAAAAAAAAAAAAAAAAA5waXRtAAAAAAABAAAAImlsb2MAAAAAREAAAQABAAAAAAEOAAEAAAAAAAAAEgAAACNpaW5mAAAAAAABAAAAFWluZmUCAAAAAAEAAGF2MDEAAAAAamlwcnAAAABLaXBjbwAAABNjb2xybmNseAABAA0ABoAAAAAMYXYxQ4EgAgAAAAAUaXNwZQAAAAAAAAABAAAAAQAAABBwaXhpAAAAAAMICAgAAAAXaXBtYQAAAAAAAAABAAEEAYIDBAAAABptZGF0EgAKBzgABhAQ0GkyBRAAAAtA",
+      "data:image/avif;base64,AAAAHGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZgAAAOptZXRhAAAAAAAAACFoZGxyAAAAAAAAAABwaWN0AAAAAAAAAAAAAAAAAAAAAA5waXRtAAAAAAABAAAAImlsbG9jAAAAAREAAAQABAAAAAAEOAAEAAAAAAAAAEgAAACNpaW5mAAAAAAABAAAAFWluZmUCAAAAAAEAAGF2MDEAAAAAamlwcnAAAABLaXBjbwAAABNjb2xybmNseAABAA0ABoAAAAAMYXYxQ4EgAgAAAAAUaXNwZQAAAAAAAAABAAAAAQAAABBwaXhpAAAAAAMICAgAAAAXaXBtYQAAAAAAAAABAAEEAYIDBAAAABptZGF0EgAKBzgABhAQ0GkyBRAAAAtA",
 
     webp:
       "data:image/webp;base64,UklGRj4AAABXRUJQVlA4TDIAAAAvD8ADEAoFbRs5YJ/k87vxE0DUnqLkpuv9nwC2jsvM5URySxFwzycsyb30B/TYAhVbAQ==",
@@ -194,7 +201,7 @@
   };
 
   // ==========================================
-  // 4. REAL IMAGE FORMAT SUPPORT
+  // 4. IMAGE FORMAT SUPPORT
   // ==========================================
 
   function testImageFormat(format) {
@@ -207,11 +214,9 @@
     const testData = IMAGE_TEST_DATA[format];
 
     if (!testData) {
-      // No valid test fixture available.
-      // Keep legacy format recognition for
-      // formats without a dedicated test image.
-
-      return Promise.resolve(isImageFormat(format));
+      return Promise.resolve(
+        isImageFormat(format)
+      );
     }
 
     const result = new Promise(resolve => {
@@ -237,7 +242,7 @@
   }
 
   // ==========================================
-  // 5. BROWSER FORMAT SUPPORT
+  // 5. BROWSER VIDEO SUPPORT
   // ==========================================
 
   function getVideoMimeType(format) {
@@ -253,22 +258,6 @@
     return mimeTypes[format] || "";
   }
 
-  function getAudioMimeType(format) {
-    const mimeTypes = {
-      mp3: "audio/mpeg",
-      ogg: 'audio/ogg; codecs="opus"',
-      oga: 'audio/ogg; codecs="opus"',
-      opus: 'audio/ogg; codecs="opus"',
-      wav: "audio/wav",
-      m4a: "audio/mp4",
-      aac: "audio/aac",
-      flac: "audio/flac",
-      webm: 'audio/webm; codecs="opus"'
-    };
-
-    return mimeTypes[format] || "";
-  }
-
   async function getBrowserMediaSupport(source, type) {
     if (!source) return false;
 
@@ -278,7 +267,7 @@
     ).toLowerCase();
 
     if (type === "image") {
-      return await testImageFormat(format);
+      return testImageFormat(format);
     }
 
     if (type === "video") {
@@ -295,20 +284,6 @@
       return video.canPlayType(mimeType) !== "";
     }
 
-    if (type === "audio") {
-      const audio = document.createElement("audio");
-
-      const mimeType =
-        source.mimeType ||
-        getAudioMimeType(format);
-
-      if (!mimeType) {
-        return isAudioFormat(format);
-      }
-
-      return audio.canPlayType(mimeType) !== "";
-    }
-
     return false;
   }
 
@@ -323,25 +298,43 @@
       return existenceCache.get(path);
     }
 
+    let exists = false;
+
     try {
-      const response = await fetch(path, {
+      let response = await fetch(path, {
         method: "HEAD",
         cache: "no-cache"
       });
 
-      const exists = response.ok;
+      // Some static hosts do not support HEAD.
+      // Try a small GET request in that case.
 
-      existenceCache.set(path, exists);
+      if (
+        response.status === 405 ||
+        response.status === 501
+      ) {
+        response = await fetch(path, {
+          method: "GET",
+          headers: {
+            Range: "bytes=0-0"
+          },
+          cache: "no-cache"
+        });
+      }
 
-      return exists;
+      exists = response.ok;
 
     } catch (error) {
-      warn("Could not check media file:", path);
-
-      existenceCache.set(path, false);
-
-      return false;
+      warn(
+        "Could not check media file:",
+        path,
+        error
+      );
     }
+
+    existenceCache.set(path, exists);
+
+    return exists;
   }
 
   // ==========================================
@@ -349,7 +342,10 @@
   // ==========================================
 
   async function selectMediaSource(setting, type) {
-    if (!setting || !Array.isArray(setting.sources)) {
+    if (
+      !setting ||
+      !Array.isArray(setting.sources)
+    ) {
       return null;
     }
 
@@ -360,7 +356,10 @@
     if (!version) return null;
 
     for (const source of setting.sources) {
-      if (!source || !source.filePattern) {
+      if (
+        !source ||
+        !source.filePattern
+      ) {
         continue;
       }
 
@@ -371,27 +370,25 @@
 
       if (!path) continue;
 
-      const sourceType = getMediaType(
-        source.format || getFileExtension(path)
+      const format = String(
+        source.format ||
+        getFileExtension(path)
+      ).toLowerCase();
+
+      if (getMediaType(format) !== type) {
+        continue;
+      }
+
+      const supported = await getBrowserMediaSupport(
+        source,
+        type
       );
 
-      if (sourceType !== type) {
-        continue;
-      }
-
-      if (!await getBrowserMediaSupport(source, type)) {
-        continue;
-      }
+      if (!supported) continue;
 
       const exists = await fileExists(path);
 
-      if (!exists) {
-        continue;
-      }
-
-      const format = String(
-        source.format || getFileExtension(path)
-      ).toLowerCase();
+      if (!exists) continue;
 
       return {
         path,
@@ -399,11 +396,11 @@
         format,
         mimeType:
           source.mimeType ||
-          (type === "audio"
-            ? getAudioMimeType(format)
-            : type === "video"
+          (
+            type === "video"
               ? getVideoMimeType(format)
-              : "")
+              : ""
+          )
       };
     }
 
@@ -415,7 +412,10 @@
   // ==========================================
 
   async function selectAvailableImageSources(setting) {
-    if (!setting || !Array.isArray(setting.sources)) {
+    if (
+      !setting ||
+      !Array.isArray(setting.sources)
+    ) {
       return [];
     }
 
@@ -428,7 +428,12 @@
     const results = [];
 
     for (const source of setting.sources) {
-      if (!source || !source.filePattern) continue;
+      if (
+        !source ||
+        !source.filePattern
+      ) {
+        continue;
+      }
 
       const format = String(
         source.format ||
@@ -446,21 +451,28 @@
 
       if (!path) continue;
 
-      if (!await getBrowserMediaSupport(source, "image")) {
-        continue;
-      }
+      const supported = await getBrowserMediaSupport(
+        source,
+        "image"
+      );
 
-      if (!await fileExists(path)) {
-        continue;
-      }
+      if (!supported) continue;
+
+      const exists = await fileExists(path);
+
+      if (!exists) continue;
 
       results.push({
         path,
         type: "image",
         format,
-        mimeType: "image/" + (
-          format === "jpg" ? "jpeg" : format
-        )
+        mimeType:
+          "image/" +
+          (
+            format === "jpg"
+              ? "jpeg"
+              : format
+          )
       });
     }
 
@@ -487,7 +499,8 @@
 
     if (!response.ok) {
       throw new Error(
-        "Could not load configuration for " + season
+        "Could not load configuration for " +
+        season
       );
     }
 
@@ -495,10 +508,14 @@
 
     if (
       config.season !== season ||
-      (!config.home && !config.visuals)
+      (
+        !config.home &&
+        !Array.isArray(config.visuals)
+      )
     ) {
       throw new Error(
-        "Invalid season configuration: " + season
+        "Invalid season configuration: " +
+        season
       );
     }
 
@@ -506,10 +523,12 @@
   }
 
   // ==========================================
-  // 10. GET VISUAL MEDIA REGISTRY
+  // 10. VISUAL MEDIA REGISTRY
   // ==========================================
 
   function getVisualRegistry(config) {
+    if (!config) return [];
+
     const registry = [];
 
     if (Array.isArray(config.visuals)) {
@@ -521,11 +540,15 @@
       Array.isArray(config.home.visuals)
     ) {
       for (const item of config.home.visuals) {
-        if (
-          !registry.some(
-            existing => existing.id === item.id
-          )
-        ) {
+        if (!item) continue;
+
+        const alreadyExists = registry.some(
+          existing =>
+            existing &&
+            existing.id === item.id
+        );
+
+        if (!alreadyExists) {
           registry.push(item);
         }
       }
@@ -535,21 +558,30 @@
   }
 
   function getVisualBySlot(config, slot) {
-    const registry = getVisualRegistry(config);
-
-    return registry.find(
-      item => item.slot === slot
+    return getVisualRegistry(config).find(
+      item =>
+        item &&
+        item.slot === slot
     ) || null;
   }
 
   // ==========================================
-  // 11. HERO PICTURE CREATION
+  // 11. HERO IMAGE CREATION
   // ==========================================
 
   function createHeroImage() {
-    if (heroPicture) return heroPicture;
+    if (heroPicture && heroImage) {
+      return heroPicture;
+    }
 
-    if (!heroVideo || !heroVideo.parentElement) {
+    if (
+      !heroVideo ||
+      !heroVideo.parentElement
+    ) {
+      warn(
+        "Hero video element was not found."
+      );
+
       return null;
     }
 
@@ -557,11 +589,16 @@
 
     heroPicture.className = "hero-picture";
 
-    heroPicture.style.width = "100%";
-    heroPicture.style.height = "100%";
-    heroPicture.style.position = "absolute";
-    heroPicture.style.inset = "0";
-    heroPicture.style.display = "none";
+    Object.assign(
+      heroPicture.style,
+      {
+        width: "100%",
+        height: "100%",
+        position: "absolute",
+        inset: "0",
+        display: "none"
+      }
+    );
 
     heroImage = document.createElement("img");
 
@@ -574,9 +611,14 @@
       "true"
     );
 
-    heroImage.style.width = "100%";
-    heroImage.style.height = "100%";
-    heroImage.style.objectFit = "cover";
+    Object.assign(
+      heroImage.style,
+      {
+        width: "100%",
+        height: "100%",
+        objectFit: "cover"
+      }
+    );
 
     heroPicture.appendChild(heroImage);
 
@@ -589,180 +631,312 @@
   }
 
   // ==========================================
-  // 12. UPDATE HERO VISUAL
+  // 12. APPLY HERO IMAGE
   // ==========================================
 
-  async function updateHeroVisual(config, theme) {
+  function applyHeroImage(imageSources) {
+    const picture = createHeroImage();
+
+    if (!picture || !heroImage) {
+      return false;
+    }
+
+    if (!imageSources.length) {
+      return false;
+    }
+
+    picture.querySelectorAll("source").forEach(
+      source => source.remove()
+    );
+
+    const fallback =
+      imageSources.find(source =>
+        ["jpg", "jpeg", "png"].includes(
+          source.format
+        )
+      ) ||
+      imageSources[imageSources.length - 1];
+
+    if (!fallback) return false;
+
+    const preferredSources = imageSources.filter(
+      source => source.path !== fallback.path
+    );
+
+    for (const media of preferredSources) {
+      const source = document.createElement("source");
+
+      source.type = media.mimeType;
+      source.srcset = media.path;
+
+      picture.insertBefore(
+        source,
+        heroImage
+      );
+    }
+
+    heroImage.src = fallback.path;
+
+    picture.style.display = "block";
+
+    if (heroVideo) {
+      heroVideo.pause();
+      heroVideo.style.display = "none";
+    }
+
+    log(
+      "Hero image selected:",
+      fallback.path
+    );
+
+    return true;
+  }
+
+  // ==========================================
+  // 13. APPLY HERO VIDEO
+  // ==========================================
+
+  function applyHeroVideo(selected) {
+    if (!heroVideo || !selected) {
+      return false;
+    }
+
+    const source = heroVideo.querySelector("source");
+
+    if (!source) {
+      warn(
+        "Hero video source element was not found."
+      );
+
+      return false;
+    }
+
+    if (heroPicture) {
+      heroPicture.style.display = "none";
+    }
+
+    heroVideo.style.display = "";
+
+    if (
+      source.getAttribute("src") !== selected.path
+    ) {
+      source.setAttribute(
+        "src",
+        selected.path
+      );
+
+      if (selected.mimeType) {
+        source.setAttribute(
+          "type",
+          selected.mimeType
+        );
+      }
+
+      heroVideo.load();
+    }
+
+    const playRequest = heroVideo.play();
+
+    if (
+      playRequest &&
+      typeof playRequest.catch === "function"
+    ) {
+      playRequest.catch(() => {
+        log(
+          "Hero video playback requires browser permission."
+        );
+      });
+    }
+
+    log(
+      "Hero video selected:",
+      selected.path
+    );
+
+    return true;
+  }
+
+  // ==========================================
+  // 14. SELECT PREFERRED VISUAL
+  // ==========================================
+
+  function selectPreferredVisual(
+    setting,
+    imageSources,
+    videoSource
+  ) {
+    if (!setting || !Array.isArray(setting.sources)) {
+      return null;
+    }
+
+    for (const source of setting.sources) {
+      if (!source) continue;
+
+      const format = String(
+        source.format ||
+        getFileExtension(source.filePattern)
+      ).toLowerCase();
+
+      const type = getMediaType(format);
+
+      if (type === "image" && imageSources.length) {
+        const matchingImage = imageSources.find(
+          image => image.format === format
+        );
+
+        if (matchingImage) {
+          return matchingImage;
+        }
+
+        // If a particular image format is not
+        // available, use the first available image.
+
+        return imageSources[0];
+      }
+
+      if (
+        type === "video" &&
+        videoSource
+      ) {
+        return videoSource;
+      }
+    }
+
+    return imageSources[0] || videoSource || null;
+  }
+
+  // ==========================================
+  // 15. UPDATE HERO VISUAL
+  // ==========================================
+
+  async function updateHeroVisual(
+    config,
+    theme,
+    requestId
+  ) {
     const item = getVisualBySlot(
       config,
       "home.hero"
     );
 
     if (!item) {
-      warn("No home.hero visual is configured.");
+      warn(
+        "No home.hero visual is configured."
+      );
+
       return;
     }
 
     const setting = item[theme];
 
-    if (!setting) return;
+    if (!setting) {
+      warn(
+        "No hero media configured for:",
+        theme
+      );
 
-    const imageSources = await selectAvailableImageSources(
-      setting
-    );
+      return;
+    }
 
-    const videoSource = await selectMediaSource(
+    const imageSources =
+      await selectAvailableImageSources(setting);
+
+    if (!isCurrentVisualRequest(requestId)) {
+      return;
+    }
+
+    const videoSource =
+      await selectMediaSource(
+        setting,
+        "video"
+      );
+
+    if (!isCurrentVisualRequest(requestId)) {
+      return;
+    }
+
+    const selected = selectPreferredVisual(
       setting,
-      "video"
-    );
-
-    const imageSource = imageSources[0] || null;
-
-    const selected = await selectPreferredVisual(
-      setting,
-      imageSource,
+      imageSources,
       videoSource
+        ? [videoSource]
+        : []
     );
 
     if (!selected) {
-      warn("No available hero media for:", theme);
+      warn(
+        "No available hero media for:",
+        theme
+      );
+
       return;
     }
 
     if (selected.type === "image") {
-      const picture = createHeroImage();
-
-      if (!picture || !heroImage) return;
-
-      // Remove old source elements.
-      // The final img remains as fallback.
-
-      picture.querySelectorAll("source").forEach(
-        source => source.remove()
-      );
-
-      const fallback =
-        imageSources.find(source =>
-          ["jpg", "jpeg", "png"].includes(source.format)
-        ) || imageSources[imageSources.length - 1];
-
-      if (!fallback) return;
-
-      // Build picture sources in manifest order.
-      // Browser chooses the first supported source.
-
-      const preferredSources = imageSources.filter(
-        source => source.path !== fallback.path
-      );
-
-      for (const media of preferredSources) {
-        const source = document.createElement("source");
-
-        source.type = media.mimeType;
-        source.srcset = media.path;
-
-        picture.insertBefore(
-          source,
-          heroImage
-        );
-      }
-
-      // Final fallback image
-      heroImage.src = fallback.path;
-
-      picture.style.display = "block";
-
-      if (heroVideo) {
-        heroVideo.pause();
-        heroVideo.style.display = "none";
-      }
-
-      log(
-        "Hero picture selected:",
-        preferredSources.map(source => source.path),
-        "Fallback:",
-        fallback.path
-      );
-
+      applyHeroImage(imageSources);
       return;
     }
 
-    if (selected.type === "video" && heroVideo) {
-      const source = heroVideo.querySelector("source");
-
-      if (!source) {
-        warn("Hero video source element was not found.");
-        return;
-      }
-
-      if (heroPicture) {
-        heroPicture.style.display = "none";
-      }
-
-      heroVideo.style.display = "";
-
-      if (
-        source.getAttribute("src") !== selected.path
-      ) {
-        source.setAttribute("src", selected.path);
-
-        if (selected.mimeType) {
-          source.setAttribute(
-            "type",
-            selected.mimeType
-          );
-        }
-
-        heroVideo.load();
-      }
-
-      const playRequest = heroVideo.play();
-
-      if (
-        playRequest &&
-        typeof playRequest.catch === "function"
-      ) {
-        playRequest.catch(() => {
-          log("Hero video playback requires browser permission.");
-        });
-      }
-
-      log("Hero video selected:", selected.path);
+    if (selected.type === "video") {
+      applyHeroVideo(selected);
     }
   }
 
-  async function selectPreferredVisual(
-    setting,
-    imageSource,
-    videoSource
+  // ==========================================
+  // 16. CONTINUATION VIDEO CREATION
+  // ==========================================
+
+  function createContinuationVideo() {
+    if (!gallery) return null;
+
+    let video = gallery.querySelector(
+      ".continuation-media-video"
+    );
+
+    if (video) return video;
+
+    video = document.createElement("video");
+
+    video.className = "continuation-media-video";
+
+    video.autoplay = true;
+    video.loop = true;
+    video.muted = true;
+    video.playsInline = true;
+
+    video.setAttribute(
+      "aria-hidden",
+      "true"
+    );
+
+    Object.assign(
+      video.style,
+      {
+        position: "absolute",
+        inset: "0",
+        width: "100%",
+        height: "100%",
+        objectFit: "cover",
+        zIndex: "0"
+      }
+    );
+
+    gallery.style.position = "relative";
+
+    gallery.prepend(video);
+
+    return video;
+  }
+
+  // ==========================================
+  // 17. UPDATE HOME CONTINUATION
+  // ==========================================
+
+  async function updateContinuationVisual(
+    config,
+    theme,
+    requestId
   ) {
-    if (!Array.isArray(setting.sources)) {
-      return null;
-    }
-
-    for (const source of setting.sources) {
-      const format = source.format ||
-        getFileExtension(source.filePattern);
-
-      const type = getMediaType(format);
-
-      if (type === "image" && imageSource) {
-        return imageSource;
-      }
-
-      if (type === "video" && videoSource) {
-        return videoSource;
-      }
-    }
-
-    return imageSource || videoSource || null;
-  }
-
-  // ==========================================
-  // 13. UPDATE HOME CONTINUATION
-  // ==========================================
-
-  async function updateContinuationVisual(config, theme) {
     if (!gallery) return;
 
     const item = getVisualBySlot(
@@ -770,32 +944,55 @@
       "home.continuation"
     );
 
-    if (!item || !item[theme]) return;
+    if (!item || !item[theme]) {
+      return;
+    }
 
     const setting = item[theme];
 
-    const imageSource = await selectMediaSource(
-      setting,
-      "image"
-    );
+    const imageSources =
+      await selectAvailableImageSources(setting);
 
-    const videoSource = await selectMediaSource(
-      setting,
-      "video"
-    );
+    if (!isCurrentVisualRequest(requestId)) {
+      return;
+    }
 
-    const selected = await selectPreferredVisual(
+    const videoSource =
+      await selectMediaSource(
+        setting,
+        "video"
+      );
+
+    if (!isCurrentVisualRequest(requestId)) {
+      return;
+    }
+
+    const selected = selectPreferredVisual(
       setting,
-      imageSource,
+      imageSources,
       videoSource
+        ? [videoSource]
+        : []
     );
 
     if (!selected) {
-      warn("No continuation media available.");
+      warn(
+        "No continuation media available."
+      );
+
       return;
     }
 
     if (selected.type === "image") {
+      const video = gallery.querySelector(
+        ".continuation-media-video"
+      );
+
+      if (video) {
+        video.pause();
+        video.style.display = "none";
+      }
+
       gallery.style.backgroundImage = `
         linear-gradient(
           180deg,
@@ -803,65 +1000,109 @@
           rgba(218,231,237,.42) 35%,
           rgba(224,234,239,.72) 100%
         ),
-        url("${selected.path}")
+        ${createCssUrl(selected.path)}
       `;
 
-      log("Continuation image selected:", selected.path);
+      gallery.dataset.mediaPath = selected.path;
+      gallery.dataset.mediaType = "image";
+
+      log(
+        "Continuation image selected:",
+        selected.path
+      );
 
       return;
     }
 
     if (selected.type === "video") {
-      let video = gallery.querySelector(
-        ".continuation-media-video"
-      );
+      const video = createContinuationVideo();
 
-      if (!video) {
-        video = document.createElement("video");
+      if (!video) return;
 
-        video.className = "continuation-media-video";
+      video.style.display = "block";
 
-        video.autoplay = true;
-        video.loop = true;
-        video.muted = true;
-        video.playsInline = true;
-
-        video.style.position = "absolute";
-        video.style.inset = "0";
-        video.style.width = "100%";
-        video.style.height = "100%";
-        video.style.objectFit = "cover";
-        video.style.zIndex = "0";
-
-        gallery.style.position = "relative";
-
-        gallery.prepend(video);
-      }
-
-      if (video.dataset.mediaPath !== selected.path) {
+      if (
+        video.dataset.mediaPath !== selected.path
+      ) {
         video.src = selected.path;
         video.dataset.mediaPath = selected.path;
 
         video.load();
 
         video.play().catch(() => {
-          log("Continuation video requires browser permission.");
+          log(
+            "Continuation video requires browser permission."
+          );
         });
       }
 
       gallery.style.backgroundImage = "none";
+
+      gallery.dataset.mediaPath = selected.path;
+      gallery.dataset.mediaType = "video";
     }
   }
 
   // ==========================================
-  // 14. UNIVERSAL VISUAL SLOTS
+  // 18. UNIVERSAL VIDEO CREATION
   // ==========================================
 
-  async function updateUniversalVisuals(config, theme) {
+  function createUniversalVideo(target) {
+    let video = target.querySelector(
+      ":scope > .site-media-video"
+    );
+
+    if (video) return video;
+
+    video = document.createElement("video");
+
+    video.className = "site-media-video";
+
+    video.autoplay = true;
+    video.loop = true;
+    video.muted = true;
+    video.playsInline = true;
+
+    video.setAttribute(
+      "aria-hidden",
+      "true"
+    );
+
+    Object.assign(
+      video.style,
+      {
+        width: "100%",
+        height: "100%",
+        objectFit: "cover"
+      }
+    );
+
+    target.prepend(video);
+
+    return video;
+  }
+
+  // ==========================================
+  // 19. UPDATE UNIVERSAL VISUAL SLOTS
+  // ==========================================
+
+  async function updateUniversalVisuals(
+    config,
+    theme,
+    requestId
+  ) {
     const registry = getVisualRegistry(config);
 
     for (const item of registry) {
-      if (!item || !item.slot) continue;
+      if (
+        !isCurrentVisualRequest(requestId)
+      ) {
+        return;
+      }
+
+      if (!item || !item.slot) {
+        continue;
+      }
 
       if (
         item.slot === "home.hero" ||
@@ -874,68 +1115,78 @@
         `[data-media-slot="${item.slot}"]`
       );
 
-      if (!target || !item[theme]) continue;
+      if (!target || !item[theme]) {
+        continue;
+      }
 
       const setting = item[theme];
 
-      const imageSource = await selectMediaSource(
-        setting,
-        "image"
-      );
+      const imageSources =
+        await selectAvailableImageSources(setting);
 
-      const videoSource = await selectMediaSource(
-        setting,
-        "video"
-      );
+      if (!isCurrentVisualRequest(requestId)) {
+        return;
+      }
 
-      const selected = await selectPreferredVisual(
+      const videoSource =
+        await selectMediaSource(
+          setting,
+          "video"
+        );
+
+      if (!isCurrentVisualRequest(requestId)) {
+        return;
+      }
+
+      const selected = selectPreferredVisual(
         setting,
-        imageSource,
+        imageSources,
         videoSource
+          ? [videoSource]
+          : []
       );
 
-      if (!selected) continue;
+      if (!selected) {
+        continue;
+      }
 
       if (selected.type === "image") {
-        target.style.backgroundImage =
-          `url("${selected.path}")`;
-
-        target.dataset.mediaPath = selected.path;
-
-        target.dataset.mediaType = "image";
-
-      } else if (selected.type === "video") {
-        let video = target.querySelector(
+        const video = target.querySelector(
           ":scope > .site-media-video"
         );
 
-        if (!video) {
-          video = document.createElement("video");
-
-          video.className = "site-media-video";
-
-          video.autoplay = true;
-          video.loop = true;
-          video.muted = true;
-          video.playsInline = true;
-
-          video.style.width = "100%";
-          video.style.height = "100%";
-          video.style.objectFit = "cover";
-
-          target.prepend(video);
+        if (video) {
+          video.pause();
+          video.style.display = "none";
         }
 
-        if (video.dataset.mediaPath !== selected.path) {
+        target.style.backgroundImage =
+          createCssUrl(selected.path);
+
+        target.dataset.mediaPath = selected.path;
+        target.dataset.mediaType = "image";
+
+      } else if (selected.type === "video") {
+        const video = createUniversalVideo(target);
+
+        video.style.display = "block";
+
+        if (
+          video.dataset.mediaPath !== selected.path
+        ) {
           video.src = selected.path;
           video.dataset.mediaPath = selected.path;
 
           video.load();
 
           video.play().catch(() => {
-            log("Section video requires browser permission.");
+            log(
+              "Section video requires browser permission."
+            );
           });
         }
+
+        target.style.backgroundImage = "none";
 
         target.dataset.mediaPath = selected.path;
         target.dataset.mediaType = "video";
@@ -944,15 +1195,45 @@
   }
 
   // ==========================================
-  // 15. UPDATE ALL VISUAL MEDIA
+  // 20. UPDATE ALL VISUAL MEDIA
   // ==========================================
 
   async function updateVisualMedia(config, theme) {
-    await updateHeroVisual(config, theme);
+    if (!config || !isValidTheme(theme)) {
+      return;
+    }
 
-    await updateContinuationVisual(config, theme);
+    const requestId = ++visualRequest;
 
-    await updateUniversalVisuals(config, theme);
+    await updateHeroVisual(
+      config,
+      theme,
+      requestId
+    );
+
+    if (!isCurrentVisualRequest(requestId)) {
+      return;
+    }
+
+    await updateContinuationVisual(
+      config,
+      theme,
+      requestId
+    );
+
+    if (!isCurrentVisualRequest(requestId)) {
+      return;
+    }
+
+    await updateUniversalVisuals(
+      config,
+      theme,
+      requestId
+    );
+
+    if (!isCurrentVisualRequest(requestId)) {
+      return;
+    }
 
     log(
       "Visual media updated:",
@@ -962,502 +1243,7 @@
   }
 
   // ==========================================
-  // 16. AUDIO SOURCE SELECTION
-  // ==========================================
-
-  async function selectAudioSource(setting) {
-    if (!setting) return null;
-
-    return selectMediaSource(
-      setting,
-      "audio"
-    );
-  }
-
-  function getAudioRegistry(config, type) {
-    if (!config || !config.audio) return [];
-
-    const registry = config.audio[type];
-
-    return Array.isArray(registry)
-      ? registry
-      : [];
-  }
-
-  // ==========================================
-  // 17. AUDIO VOLUME MANAGEMENT
-  // ==========================================
-
-  function getAudioVolume(type, trackGain = 1) {
-    const masterVolume = type === "music"
-      ? audioSettings.musicVolume
-      : audioSettings.ambienceVolume;
-
-    return Math.max(
-      0,
-      Math.min(1, masterVolume * trackGain)
-    );
-  }
-
-  function setAudioElementVolume(
-    audio,
-    type,
-    trackGain = 1
-  ) {
-    audio.volume = getAudioVolume(
-      type,
-      trackGain
-    );
-  }
-
-  // ==========================================
-  // 18. AUDIO FADE
-  // ==========================================
-
-  function fadeAudio(
-    audio,
-    targetVolume,
-    duration,
-    onComplete
-  ) {
-    const startVolume = audio.volume;
-
-    const startTime = performance.now();
-
-    const difference = targetVolume - startVolume;
-
-    if (duration <= 0) {
-      audio.volume = targetVolume;
-
-      if (onComplete) onComplete();
-
-      return;
-    }
-
-    function step(now) {
-      const progress = Math.min(
-        1,
-        (now - startTime) / duration
-      );
-
-      audio.volume =
-        startVolume + difference * progress;
-
-      if (progress < 1) {
-        requestAnimationFrame(step);
-      } else if (onComplete) {
-        onComplete();
-      }
-    }
-
-    requestAnimationFrame(step);
-  }
-
-  // ==========================================
-  // 19. STOP AUDIO TRACK
-  // ==========================================
-
-  function stopAudioTrack(type, id) {
-    const collection = activeAudio[type];
-
-    if (!collection || !collection.has(id)) {
-      return;
-    }
-
-    const audio = collection.get(id);
-
-    fadeAudio(
-      audio,
-      0,
-      audioSettings.fadeDuration,
-      () => {
-        audio.pause();
-        audio.removeAttribute("src");
-        audio.load();
-
-        collection.delete(id);
-      }
-    );
-  }
-
-  // ==========================================
-  // 20. PLAY AUDIO TRACK
-  // ==========================================
-
-  async function playAudioTrack(
-    item,
-    type,
-    theme
-  ) {
-    if (!audioUnlocked || !audioSettings.enabled) {
-      return;
-    }
-
-    if (!item || !item.id) return;
-
-    const setting = item[theme];
-
-    if (!setting) return;
-
-    const selected = await selectAudioSource(setting);
-
-    if (!selected) {
-      warn("No available audio source:", item.id);
-      return;
-    }
-
-    const collection = activeAudio[type];
-
-    const existing = collection.get(item.id);
-
-    if (
-      existing &&
-      existing.dataset.mediaPath === selected.path
-    ) {
-      return;
-    }
-
-    if (existing) {
-      stopAudioTrack(type, item.id);
-    }
-
-    const audio = new Audio();
-
-    audio.src = selected.path;
-
-    // Smart preload:
-    // No automatic download by default.
-    // PresenceDirector can enable it later.
-
-    audio.preload = audioPreloadEnabled
-      ? "auto"
-      : "none";
-
-    const playback = item.playback || {};
-
-    audio.loop = playback.loop !== false;
-
-    const mix = item.mix || {};
-
-    const trackGain =
-      typeof mix.defaultGain === "number"
-        ? Math.max(0, Math.min(1, mix.defaultGain))
-        : 1;
-
-    audio.dataset.mediaPath = selected.path;
-
-    audio.dataset.trackId = item.id;
-
-    audio.volume = 0;
-
-    collection.set(item.id, audio);
-
-    try {
-      await audio.play();
-
-      const targetVolume = getAudioVolume(
-        type,
-        trackGain
-      );
-
-      fadeAudio(
-        audio,
-        targetVolume,
-        playback.fadeInMs || audioSettings.fadeDuration
-      );
-
-      log("Audio started:", item.id, selected.path);
-
-    } catch (error) {
-      collection.delete(item.id);
-
-      warn(
-        "Audio playback could not start:",
-        item.id,
-        error
-      );
-    }
-  }
-
-  // ==========================================
-  // 21. SMART AUDIO PRELOADING
-  // ==========================================
-
-  async function preloadAudio() {
-    if (!currentConfig || !currentTheme) {
-      return false;
-    }
-
-    audioPreloadEnabled = true;
-
-    const types = ["music", "ambience"];
-
-    const preloadTasks = [];
-
-    for (const type of types) {
-      const items = getAudioRegistry(
-        currentConfig,
-        type
-      );
-
-      for (const item of items) {
-        if (
-          item.scene &&
-          item.scene !== currentScene
-        ) {
-          continue;
-        }
-
-        const setting = item[currentTheme];
-
-        if (!setting) continue;
-
-        preloadTasks.push(
-          (async () => {
-            const selected = await selectAudioSource(setting);
-
-            if (!selected) return;
-
-            let audio = activeAudio[type].get(item.id);
-
-            if (!audio) {
-              audio = new Audio();
-
-              audio.src = selected.path;
-
-              audio.preload = "auto";
-
-              audio.dataset.mediaPath = selected.path;
-
-              audio.dataset.trackId = item.id;
-
-              audio.loop =
-                (item.playback || {}).loop !== false;
-
-              audio.volume = 0;
-
-              activeAudio[type].set(item.id, audio);
-
-            } else {
-              audio.preload = "auto";
-            }
-
-            // Explicitly request browser preloading.
-            audio.load();
-
-          })()
-        );
-      }
-    }
-
-    await Promise.all(preloadTasks);
-
-    log("Audio preloading prepared.");
-
-    return true;
-  }
-
-  // ==========================================
-  // 22. RESET SMART AUDIO PRELOADING
-  // ==========================================
-
-  function disableAudioPreloading() {
-    audioPreloadEnabled = false;
-
-    for (const type of ["music", "ambience"]) {
-      for (const audio of activeAudio[type].values()) {
-        if (audio.paused) {
-          audio.preload = "none";
-        }
-      }
-    }
-
-    log("Audio preloading disabled.");
-  }
-
-  // ==========================================
-  // 23. UPDATE AUDIO COLLECTION
-  // ==========================================
-
-  async function updateAudioCollection(
-    config,
-    type,
-    theme,
-    scene
-  ) {
-    const items = getAudioRegistry(config, type);
-
-    const relevantItems = items.filter(item => {
-      return !item.scene || item.scene === scene;
-    });
-
-    const activeIds = new Set(
-      relevantItems.map(item => item.id)
-    );
-
-    // Stop tracks that no longer belong
-    // to the current scene.
-
-    for (const id of activeAudio[type].keys()) {
-      if (!activeIds.has(id)) {
-        stopAudioTrack(type, id);
-      }
-    }
-
-    if (!audioUnlocked || !audioSettings.enabled) {
-      return;
-    }
-
-    for (const item of relevantItems) {
-      await playAudioTrack(
-        item,
-        type,
-        theme
-      );
-    }
-  }
-
-  // ==========================================
-  // 24. UPDATE ALL AUDIO
-  // ==========================================
-
-  async function updateAudio(config, theme) {
-    if (!audioUnlocked || !audioSettings.enabled) {
-      return;
-    }
-
-    await updateAudioCollection(
-      config,
-      "music",
-      theme,
-      currentScene
-    );
-
-    await updateAudioCollection(
-      config,
-      "ambience",
-      theme,
-      currentScene
-    );
-  }
-
-  // ==========================================
-  // 25. ACTIVATE SOUND
-  // ==========================================
-
-  async function activateSound() {
-    audioUnlocked = true;
-
-    audioSettings.enabled = true;
-
-    if (!currentConfig || !currentTheme) {
-      return;
-    }
-
-    await updateAudio(
-      currentConfig,
-      currentTheme
-    );
-
-    log("Sound activated by user.");
-  }
-
-  // ==========================================
-  // 26. DISABLE SOUND
-  // ==========================================
-
-  function disableSound() {
-    audioSettings.enabled = false;
-
-    for (const type of ["music", "ambience"]) {
-      for (const id of activeAudio[type].keys()) {
-        stopAudioTrack(type, id);
-      }
-    }
-
-    log("Sound disabled.");
-  }
-
-  // ==========================================
-  // 27. UPDATE MASTER VOLUMES
-  // ==========================================
-
-  function updateMasterVolumes() {
-    for (const type of ["music", "ambience"]) {
-      for (const [id, audio] of activeAudio[type]) {
-        const item = getAudioRegistry(
-          currentConfig,
-          type
-        ).find(track => track.id === id);
-
-        const trackGain =
-          item &&
-          item.mix &&
-          typeof item.mix.defaultGain === "number"
-            ? item.mix.defaultGain
-            : 1;
-
-        setAudioElementVolume(
-          audio,
-          type,
-          trackGain
-        );
-      }
-    }
-  }
-
-  function setMusicVolume(value) {
-    audioSettings.musicVolume = Math.max(
-      0,
-      Math.min(1, Number(value))
-    );
-
-    updateMasterVolumes();
-
-    return audioSettings.musicVolume;
-  }
-
-  function setAmbienceVolume(value) {
-    audioSettings.ambienceVolume = Math.max(
-      0,
-      Math.min(1, Number(value))
-    );
-
-    updateMasterVolumes();
-
-    return audioSettings.ambienceVolume;
-  }
-
-  // ==========================================
-  // 28. CHANGE AUDIO SCENE
-  // ==========================================
-
-  async function setScene(scene) {
-    if (!scene || typeof scene !== "string") {
-      return;
-    }
-
-    if (currentScene === scene) return;
-
-    currentScene = scene;
-
-    if (
-      currentConfig &&
-      currentTheme &&
-      audioUnlocked &&
-      audioSettings.enabled
-    ) {
-      await updateAudio(
-        currentConfig,
-        currentTheme
-      );
-    }
-
-    log("Current scene:", currentScene);
-  }
-
-  // ==========================================
-  // 29. ENVIRONMENT CHANGE HANDLER
+  // 21. ENVIRONMENT CHANGE HANDLER
   // ==========================================
 
   async function handleEnvironmentChange(event) {
@@ -1468,6 +1254,11 @@
       !isValidSeason(state.season) ||
       !isValidTheme(state.theme)
     ) {
+      warn(
+        "Invalid environment state received:",
+        state
+      );
+
       return;
     }
 
@@ -1477,7 +1268,11 @@
     const themeChanged =
       currentTheme !== state.theme;
 
-    if (!seasonChanged && !themeChanged) {
+    if (
+      !seasonChanged &&
+      !themeChanged &&
+      currentConfig
+    ) {
       return;
     }
 
@@ -1492,14 +1287,17 @@
         );
       }
 
-      if (requestId !== loadingRequest) {
+      if (
+        !isCurrentEnvironmentRequest(requestId)
+      ) {
         return;
       }
 
+      // Commit the environment state only after
+      // the correct configuration is available.
+
       currentConfig = config;
-
       currentSeason = state.season;
-
       currentTheme = state.theme;
 
       await updateVisualMedia(
@@ -1507,14 +1305,11 @@
         currentTheme
       );
 
-      if (requestId !== loadingRequest) {
+      if (
+        !isCurrentEnvironmentRequest(requestId)
+      ) {
         return;
       }
-
-      await updateAudio(
-        currentConfig,
-        currentTheme
-      );
 
       log(
         "Environment updated:",
@@ -1523,73 +1318,77 @@
       );
 
     } catch (error) {
+      if (
+        !isCurrentEnvironmentRequest(requestId)
+      ) {
+        return;
+      }
+
       console.error(
-        "[Media] Could not update media:",
+        "[Media] Could not update visual media:",
         error
       );
     }
   }
 
   // ==========================================
-  // 30. PUBLIC API
+  // 22. REFRESH ENVIRONMENT
+  // ==========================================
+
+  async function refresh() {
+    if (!window.SiteEnvironment) {
+      throw new Error(
+        "Environment engine is unavailable."
+      );
+    }
+
+    const state =
+      window.SiteEnvironment.getState();
+
+    return handleEnvironmentChange({
+      detail: state
+    });
+  }
+
+  // ==========================================
+  // 23. PUBLIC API
   // ==========================================
 
   window.SiteMedia = {
+
+    // Current visual environment state
 
     getState() {
       return {
         season: currentSeason,
         theme: currentTheme,
         scene: currentScene,
-        config: currentConfig,
-
-        audio: {
-          enabled: audioSettings.enabled,
-          unlocked: audioUnlocked,
-
-          preloadEnabled: audioPreloadEnabled,
-
-          musicVolume: audioSettings.musicVolume,
-          ambienceVolume: audioSettings.ambienceVolume
-        }
+        config: currentConfig
       };
     },
 
-    refresh() {
-      if (!window.SiteEnvironment) {
-        return Promise.reject(
-          new Error(
-            "Environment engine is unavailable."
-          )
-        );
+    // Refresh from SiteEnvironment
+
+    refresh,
+
+    // Change the current visual scene label.
+    // Audio scene management belongs to MMehrdadAudio.
+
+    setScene(scene) {
+      if (
+        !scene ||
+        typeof scene !== "string"
+      ) {
+        return;
       }
 
-      const state = window.SiteEnvironment.getState();
+      currentScene = scene;
 
-      return handleEnvironmentChange({
-        detail: state
-      });
+      log(
+        "Visual scene label updated:",
+        currentScene
+      );
     },
-
-    // Audio controls
-
-    activateSound,
-
-    disableSound,
-
-    setMusicVolume,
-
-    setAmbienceVolume,
-
-    // Smart audio preload
-
-    preloadAudio,
-
-    disableAudioPreloading,
-
-    // Scene control
-
-    setScene,
 
     // Force a visual refresh
 
@@ -1604,25 +1403,14 @@
       );
     },
 
-    // Force an audio refresh
-
-    async refreshAudio() {
-      if (!currentConfig || !currentTheme) {
-        return;
-      }
-
-      await updateAudio(
-        currentConfig,
-        currentTheme
-      );
-    },
-
     // Clear cached file availability
 
     clearFileCache() {
       existenceCache.clear();
 
-      log("Media availability cache cleared.");
+      log(
+        "Media availability cache cleared."
+      );
     },
 
     // Clear cached image format tests
@@ -1630,12 +1418,14 @@
     clearImageSupportCache() {
       imageSupportCache.clear();
 
-      log("Image support cache cleared.");
+      log(
+        "Image support cache cleared."
+      );
     }
   };
 
   // ==========================================
-  // 31. INITIALIZATION
+  // 24. INITIALIZATION
   // ==========================================
 
   window.addEventListener(
@@ -1643,10 +1433,17 @@
     handleEnvironmentChange
   );
 
-  log("Universal Media Engine initialized.");
+  log(
+    "Universal Visual Media Engine initialized."
+  );
 
   if (window.SiteEnvironment) {
-    window.SiteMedia.refresh();
+    refresh().catch(error => {
+      console.error(
+        "[Media] Initial refresh failed:",
+        error
+      );
+    });
   }
 
 })();
