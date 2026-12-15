@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="160" viewBox="0 0 760 160" role="img" aria-labelledby="title description">
+  <title id="title">Mehrdad Moshtaqi — light logo</title>
+  <desc id="description">The Mehrdad Moshtaqi wordmark in white for use on dark backgrounds.</desc>
+  <g fill="none" stroke="#FFFFFF" stroke-linecap="round" stroke-linejoin="round" stroke-width="12">
+    <path d="M24 122V38l39 43 39-43v84"/>
+  </g>
+  <circle cx="112" cy="122" r="7" fill="#F2A65A"/>
+  <text x="146" y="82" fill="#FFFFFF" font-family="Inter, 'Avenir Next', 'Segoe UI', sans-serif" font-size="44" font-weight="700" letter-spacing="1.2">MEHRDAD</text>
+  <text x="148" y="119" fill="#D6DFEC" font-family="Inter, 'Avenir Next', 'Segoe UI', sans-serif" font-size="18" font-weight="500" letter-spacing="5.2">MOSHTAQI</text>
+</svg>

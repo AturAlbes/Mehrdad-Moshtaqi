@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 192 192">
+  <title>Mehrdad Moshtaqi geometric brand pattern</title>
+  <defs>
+    <pattern id="brand-pattern" width="96" height="96" patternUnits="userSpaceOnUse">
+      <path d="M19 63V31l16 18 16-18v32" fill="none" stroke="#2864E8" stroke-linecap="round" stroke-linejoin="round" stroke-width="4" opacity=".16"/>
+      <circle cx="57" cy="63" r="2.5" fill="#F2A65A" opacity=".45"/>
+    </pattern>
+  </defs>
+  <rect width="192" height="192" fill="#F6F8FC"/>
+  <rect width="192" height="192" fill="url(#brand-pattern)"/>
+</svg>
