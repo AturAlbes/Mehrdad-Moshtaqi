@@ -500,101 +500,252 @@ Mehrdad-Moshtaqi/
 │   │
 │   ├── app/
 │   │   └── app.js
-│   │
+main
+├── content/
+│   ├── en/
+│   │   ├── categories/
+│   │   ├── navigation/
+│   │   ├── pages/
+│   │   └── seasons/
+│   │       ├── autumn.json
+│   │       ├── spring.json
+│   │       ├── summer.json
+│   │       └── winter.json
+│   ├── fa/
+│   │   ├── categories/
+│   │   ├── navigation/
+│   │   ├── pages/
+│   │   └── seasons/
+│   │       ├── autumn.json
+│   │       ├── spring.json
+│   │       ├── summer.json
+│   │       └── winter.json
+│   └── shared/
+│       ├── media-manifest.json
+│       └── site-config.json
+├── docs/
+│   ├── api/
+│   ├── architecture/
+│   └── decisions/
+├── functions/
+│   ├── api/
+│   │   ├── media.js
+│   │   ├── seasons.js
+│   │   └── settings.js
+│   └── _middleware.js
+├── public/
+│   ├── brand/
+│   │   ├── guidelines/
+│   │   │   └── brand-guidelines.pdf
+│   │   ├── identity/
+│   │   │   ├── brand-pattern.svg
+│   │   │   └── brand-symbol.svg
+│   │   └── logos/
+│   │       ├── logo-dark.svg
+│   │       ├── logo-icon.svg
+│   │       ├── logo-light.svg
+│   │       ├── logo-primary.png
+│   │       └── logo-primary.svg
+│   ├── fonts/
+│   │   ├── latin/
+│   │   │   ├── decorative/
+│   │   │   ├── primary/
+│   │   │   └── secondary/
+│   │   ├── licenses/
+│   │   └── persian/
+│   │       ├── decorative/
+│   │       ├── primary/
+│   │       └── secondary/
+│   ├── icons/
+│   │   ├── categories/
+│   │   │   ├── arts/
+│   │   │   ├── aturpat/
+│   │   │   ├── extensions/
+│   │   │   └── memorial/
+│   │   ├── interface/
+│   │   │   ├── actions/
+│   │   │   ├── controls/
+│   │   │   ├── navigation/
+│   │   │   └── status/
+│   │   ├── media/
+│   │   │   ├── audio/
+│   │   │   ├── playback/
+│   │   │   └── video/
+│   │   ├── social/
+│   │   └── system/
+│   └── media/
+│       ├── images/
+│       │   ├── autumn/
+│       │   │   ├── day/
+│       │   │   └── night/
+│       │   ├── spring/
+│       │   │   ├── day/
+│       │   │   └── night/
+│       │   ├── summer/
+│       │   │   ├── day/
+│       │   │   └── night/
+│       │   └── winter/
+│       │       ├── day/
+│       │       └── night/
+│       ├── music/
+│       │     ├── spring/
+│       │   │   ├── day/
+│       │   │   └── night/
+│       │   ├── summer/
+│       │   │   ├── day/
+│       │   │   └── night/
+│       │   └── winter/
+│       │       ├── day/
+│       │       └── night/
+│       ├── sounds/
+│       │   ├── autumn/
+│       │   │   ├── day/
+│       │   │   └── night/
+│       │   ├── spring/
+│       │   │   ├── day/
+│       │   │   └── night/
+│       │   ├── summer/
+│       │   │   ├── day/
+│       │   │   └── night/
+│       │   └── winter/
+│       │       ├── day/
+│       │       └── night/
+│       └── videos/
+│           ├── autumn/
+│           │   ├── day/
+│           │   └── night/
+│           ├── spring/
+│           │   ├── day/
+│           │   └── night/
+│           ├── summer/
+│           │   ├── day/
+│           │   └── night/
+│           └── winter/
+│               ├── day/
+│               └── night/
+├── src/
+│   ├── app/
+│   │   └── app.js
 │   ├── components/
 │   │   ├── audio-controls/
 │   │   ├── carousel/
 │   │   ├── media/
 │   │   ├── navigation/
 │   │   └── shared/
-│   │
 │   ├── config/
 │   │   ├── app-config.js
 │   │   ├── environment-config.js
 │   │   └── paths.js
-│   │
 │   ├── core/
 │   │   ├── error-handler.js
 │   │   ├── event-bus.js
 │   │   ├── lifecycle-manager.js
 │   │   └── state-manager.js
-│   │
 │   ├── engines/
-│   │   │
 │   │   ├── audio/
+│   │   │   ├── audio-bus.js
 │   │   │   ├── audio-engine.js
 │   │   │   ├── audio-loader.js
-│   │   │   ├── audio-state.js
-│   │   │   └── audio-bus.js
-│   │   │
+│   │   │   └── audio-state.js
 │   │   ├── environment/
 │   │   │   ├── clock-sync.js
 │   │   │   ├── season-engine.js
 │   │   │   └── theme-engine.js
-│   │   │
 │   │   ├── image/
 │   │   │   ├── image-engine.js
 │   │   │   ├── image-loader.js
-│   │   │   ├── image-state.js
-│   │   │   └── image-cache.js
-│   │   │
+│   │   │   └── image-state.js
 │   │   ├── media/
 │   │   │   ├── media-detector.js
 │   │   │   ├── media-registry.js
 │   │   │   ├── media-selector.js
 │   │   │   └── media-source.js
-│   │   │
 │   │   └── video/
 │   │       ├── video-engine.js
 │   │       ├── video-loader.js
 │   │       └── video-state.js
-│   │
 │   ├── features/
-│   │   ├── home/
-│   │   ├── memorial/
 │   │   ├── arts/
+│   │   │   ├── subcategories/
+│   │   │   │   ├── subcategory-four/
+│   │   │   │   ├── subcategory-one/
+│   │   │   │   ├── subcategory-three/
+│   │   │   │   └── subcategory-two/
+│   │   │   ├── arts-config.js
+│   │   │   ├── arts-controller.js
+│   │   │   └── arts-feature.js
 │   │   ├── aturpat/
-│   │   └── extensions/
-│   │
+│   │   │   ├── subcategories/
+│   │   │   │   ├── subcategory-four/
+│   │   │   │   ├── subcategory-one/
+│   │   │   │   ├── subcategory-three/
+│   │   │   │   └── subcategory-two/
+│   │   │   ├── aturpat-config.js
+│   │   │   ├── aturpat-controller.js
+│   │   │   └── aturpat-feature.js
+│   │   ├── extensions/
+│   │   │   ├── subcategories/
+│   │   │   │   ├── subcategory-four/
+│   │   │   │   ├── subcategory-one/
+│   │   │   │   ├── subcategory-three/
+│   │   │   │   └── subcategory-two/
+│   │   │   ├── extensions-config.js
+│   │   │   ├── extensions-controller.js
+│   │   │   └── extensions-feature.js
+│   │   ├── home/
+│   │   │   ├── home-controller.js
+│   │   │   └── home-feature.js
+│   │   └── memorial/
+│   │       ├── subcategories/
+│   │       │   ├── subcategory-four/
+│   │       │   ├── subcategory-one/
+│   │       │   ├── subcategory-three/
+│   │       │   └── subcategory-two/
+│   │       ├── memorial-config.js
+│   │       ├── memorial-controller.js
+│   │       └── memorial-feature.js
 │   ├── pages/
 │   │   ├── home/
+│   │   │   └── home-page.js
 │   │   └── internal/
-│   │
+│   │       ├── internal-layout.js
+│   │       ├── internal-navigation.js
+│   │       ├── internal-page.js
+│   │       └── internal-router.js
 │   ├── services/
 │   │   ├── api-client.js
 │   │   ├── cache-service.js
 │   │   └── storage-service.js
-│   │
 │   ├── styles/
 │   │   ├── core/
+│   │   │   ├── base.css
+│   │   │   ├── reset.css
+│   │   │   └── tokens.css
 │   │   ├── themes/
-│   │   ├── layout.css
+│   │   │   ├── seasons/
+│   │   │   │   ├── autumn.css
+│   │   │   │   ├── spring.css
+│   │   │   │   ├── summer.css
+│   │   │   │   └── winter.css
+│   │   │   ├── dark.css
+│   │   │   └── light.css
 │   │   ├── components.css
+│   │   ├── layout.css
 │   │   └── pages.css
-│   │
 │   └── utilities/
 │       ├── astronomical-clock.js
 │       ├── date-utils.js
 │       ├── format-utils.js
 │       └── validation-utils.js
-│
-├── functions/
-│   ├── _middleware.js
-│   └── api/
-│       ├── media.js
-│       ├── seasons.js
-│       └── settings.js
-│
 ├── tests/
 │   ├── architecture/
 │   ├── e2e/
 │   ├── integration/
 │   └── unit/
-│
-└── docs/
-    ├── api/
-    ├── architecture/
-    └── decisions/
+├── ARCHITECTURE.md
+├── index.html
+├── prototype.html
+└── README.md
 
 ساختار بالا ساختار مرجع معماری است، نه الزام به ایجاد فوری تمام فایل‌ها و پوشه‌ها.
 
