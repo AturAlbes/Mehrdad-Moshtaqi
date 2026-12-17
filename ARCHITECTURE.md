@@ -381,14 +381,97 @@ Application Orchestrator نباید منطق داخلی Engineها، Components 
 
 ساختار مرجع پروژه به شکل زیر است:
 
-/
+Mehrdad-Moshtaqi/
 │
-├── ARCHITECTURE.md
-├── README.md
 ├── index.html
+├── README.md
+├── ARCHITECTURE.md
 ├── prototype.html
 │
+├── public/
+│   │
+│   ├── brand/
+│   │   ├── logos/
+│   │   ├── identity/
+│   │   └── guidelines/
+│   │
+│   ├── media/
+│   │   ├── images/
+│   │   │   ├── winter/
+│   │   │   │   ├── day/
+│   │   │   │   └── night/
+│   │   │   ├── spring/
+│   │   │   │   ├── day/
+│   │   │   │   └── night/
+│   │   │   ├── summer/
+│   │   │   │   ├── day/
+│   │   │   │   └── night/
+│   │   │   └── autumn/
+│   │   │       ├── day/
+│   │   │       └── night/
+│   │   │
+│   │   ├── videos/
+│   │   │   ├── winter/
+│   │   │   │   ├── day/
+│   │   │   │   └── night/
+│   │   │   ├── spring/
+│   │   │   │   ├── day/
+│   │   │   │   └── night/
+│   │   │   ├── summer/
+│   │   │   │   ├── day/
+│   │   │   │   └── night/
+│   │   │   └── autumn/
+│   │   │       ├── day/
+│   │   │       └── night/
+│   │   │
+│   │   ├── music/
+│   │   │   ├── winter/
+│   │   │   │   ├── day/
+│   │   │   │   └── night/
+│   │   │   ├── spring/
+│   │   │   │   ├── day/
+│   │   │   │   └── night/
+│   │   │   ├── summer/
+│   │   │   │   ├── day/
+│   │   │   │   └── night/
+│   │   │   └── autumn/
+│   │   │       ├── day/
+│   │   │       └── night/
+│   │   │
+│   │   └── sounds/
+│   │       ├── winter/
+│   │       │   ├── day/
+│   │       │   └── night/
+│   │       ├── spring/
+│   │       │   ├── day/
+│   │       │   └── night/
+│   │       ├── summer/
+│   │       │   ├── day/
+│   │       │   └── night/
+│   │       └── autumn/
+│   │           ├── day/
+│   │           └── night/
+│   │
+│   ├── fonts/
+│   │   ├── persian/
+│   │   │   ├── primary/
+│   │   │   ├── secondary/
+│   │   │   └── decorative/
+│   │   ├── latin/
+│   │   │   ├── primary/
+│   │   │   ├── secondary/
+│   │   │   └── decorative/
+│   │   └── licenses/
+│   │
+│   └── icons/
+│       ├── interface/
+│       ├── categories/
+│       ├── media/
+│       ├── social/
+│       └── system/
+│
 ├── content/
+│   │
 │   ├── fa/
 │   │   ├── categories/
 │   │   ├── navigation/
@@ -413,49 +496,8 @@ Application Orchestrator نباید منطق داخلی Engineها، Components 
 │       ├── media-manifest.json
 │       └── site-config.json
 │
-├── docs/
-│   ├── api/
-│   ├── architecture/
-│   └── decisions/
-│
-├── functions/
-│   ├── _middleware.js
-│   └── api/
-│       ├── media.js
-│       ├── seasons.js
-│       └── settings.js
-│
-├── public/
-│   ├── brand/
-│   │   ├── guidelines/
-│   │   ├── identity/
-│   │   └── logos/
-│   │
-│   ├── fonts/
-│   │   ├── persian/
-│   │   │   ├── primary/
-│   │   │   ├── secondary/
-│   │   │   └── decorative/
-│   │   ├── latin/
-│   │   │   ├── primary/
-│   │   │   ├── secondary/
-│   │   │   └── decorative/
-│   │   └── licenses/
-│   │
-│   ├── icons/
-│   │   ├── categories/
-│   │   ├── interface/
-│   │   ├── media/
-│   │   ├── social/
-│   │   └── system/
-│   │
-│   └── media/
-│       ├── images/
-│       ├── videos/
-│       ├── music/
-│       └── sounds/
-│
 ├── src/
+│   │
 │   ├── app/
 │   │   └── app.js
 │   │
@@ -478,11 +520,34 @@ Application Orchestrator نباید منطق داخلی Engineها، Components 
 │   │   └── state-manager.js
 │   │
 │   ├── engines/
+│   │   │
 │   │   ├── audio/
+│   │   │   ├── audio-engine.js
+│   │   │   ├── audio-loader.js
+│   │   │   ├── audio-state.js
+│   │   │   └── audio-bus.js
+│   │   │
 │   │   ├── environment/
+│   │   │   ├── clock-sync.js
+│   │   │   ├── season-engine.js
+│   │   │   └── theme-engine.js
+│   │   │
 │   │   ├── image/
+│   │   │   ├── image-engine.js
+│   │   │   ├── image-loader.js
+│   │   │   ├── image-state.js
+│   │   │   └── image-cache.js
+│   │   │
 │   │   ├── media/
+│   │   │   ├── media-detector.js
+│   │   │   ├── media-registry.js
+│   │   │   ├── media-selector.js
+│   │   │   └── media-source.js
+│   │   │
 │   │   └── video/
+│   │       ├── video-engine.js
+│   │       ├── video-loader.js
+│   │       └── video-state.js
 │   │
 │   ├── features/
 │   │   ├── home/
@@ -513,11 +578,23 @@ Application Orchestrator نباید منطق داخلی Engineها، Components 
 │       ├── format-utils.js
 │       └── validation-utils.js
 │
-└── tests/
+├── functions/
+│   ├── _middleware.js
+│   └── api/
+│       ├── media.js
+│       ├── seasons.js
+│       └── settings.js
+│
+├── tests/
+│   ├── architecture/
+│   ├── e2e/
+│   ├── integration/
+│   └── unit/
+│
+└── docs/
+    ├── api/
     ├── architecture/
-    ├── e2e/
-    ├── integration/
-    └── unit/
+    └── decisions/
 
 ساختار بالا ساختار مرجع معماری است، نه الزام به ایجاد فوری تمام فایل‌ها و پوشه‌ها.
 
@@ -529,63 +606,7 @@ Application Orchestrator نباید منطق داخلی Engineها، Components 
 
 هر نوع رسانه باید ساختار فصلی و روز/شب مستقل داشته باشد:
 
-public/media/
-│
-├── images/
-│   ├── winter/
-│   │   ├── day/
-│   │   └── night/
-│   ├── spring/
-│   │   ├── day/
-│   │   └── night/
-│   ├── summer/
-│   │   ├── day/
-│   │   └── night/
-│   └── autumn/
-│       ├── day/
-│       └── night/
-│
-├── videos/
-│   ├── winter/
-│   │   ├── day/
-│   │   └── night/
-│   ├── spring/
-│   │   ├── day/
-│   │   └── night/
-│   ├── summer/
-│   │   ├── day/
-│   │   └── night/
-│   └── autumn/
-│       ├── day/
-│       └── night/
-│
-├── music/
-│   ├── winter/
-│   │   ├── day/
-│   │   └── night/
-│   ├── spring/
-│   │   ├── day/
-│   │   └── night/
-│   ├── summer/
-│   │   ├── day/
-│   │   └── night/
-│   └── autumn/
-│       ├── day/
-│       └── night/
-│
-└── sounds/
-    ├── winter/
-    │   ├── day/
-    │   └── night/
-    ├── spring/
-    │   ├── day/
-    │   └── night/
-    ├── summer/
-    │   ├── day/
-    │   └── night/
-    └── autumn/
-        ├── day/
-        └── night/
+
 
 تمام رسانه‌ها باید از این ساختار یا ساختار معادل تعریف‌شده در Manifest پیروی کنند.
 
