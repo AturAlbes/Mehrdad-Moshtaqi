@@ -104,7 +104,7 @@ export function createMehrdadAudioEngine(options = {}) {
   };
 
   const engine = {
-    version: "1.5.0",
+    version: "1.5.1",
     events,
 
     async unlock() {
@@ -134,6 +134,8 @@ export function createMehrdadAudioEngine(options = {}) {
         }
 
         if (options.suspendWhenDisabled !== false) {
+          // Allow the scheduled fade-outs to finish before suspending.
+          await new Promise(resolve => setTimeout(resolve, 160));
           await contextManager.suspend();
         }
       } else if (
@@ -235,7 +237,7 @@ export function createMehrdadAudioEngine(options = {}) {
 
     getState() {
       return {
-        version: "1.5.0",
+        version: "1.5.1",
         initialized,
         enabled,
 
