@@ -84,6 +84,17 @@ export class TrackManager {
 
   #start(id, buffer, options) {
     const busName = options.bus || "sfx";
+
+    // Validate before allocating any Web Audio nodes.
+    if (
+      options.stereoWidth != null &&
+      buffer.numberOfChannels < 2
+    ) {
+      throw new Error(
+        "Stereo width requires stereo audio."
+      );
+    }
+
     const busNode = this.mixer.getBus(busName);
 
     const source = this.context.createBufferSource();
@@ -174,12 +185,6 @@ export class TrackManager {
     }
 
     if (options.stereoWidth != null) {
-      if (buffer.numberOfChannels < 2) {
-        throw new Error(
-          "Stereo width requires stereo audio."
-        );
-      }
-
       widthProcessor = new StereoWidthProcessor(
         this.context,
         gain,
