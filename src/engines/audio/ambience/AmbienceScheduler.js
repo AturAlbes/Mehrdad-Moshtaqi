@@ -19,10 +19,30 @@ export class AmbienceScheduler {
 
     const job = {
       timer: null,
-      stopped: false
+      stopped: false,
+      trackId: `ambience-scheduled:${key}`
     };
 
     this.jobs.set(key, job);
+
+    const scheduleNext = () => {
+      if (
+        !repeat ||
+        job.stopped ||
+        this.jobs.get(key) !== job
+      ) {
+        this.jobs.delete(key);
+        return;
+      }
+
+      const delay = Math.max(
+        0,
+        minDelay +
+        Math.random() * Math.max(0, maxDelay - minDelay)
+      );
+
+      job.timer = setTimeout(run, delay);
+    };
 
     const run = async () => {
       if (
@@ -35,25 +55,29 @@ export class AmbienceScheduler {
       try {
         await this.engine.ambience.play({
           ...options,
-          id: `ambience-scheduled:${key}`
+          id: job.trackId,
+
+          onEnded: () => {
+            options.onEnded?.();
+            scheduleNext();
+          }
         });
+
+        // A looping ambience stays active until explicitly cancelled.
+        if (options.loop !== false && repeat) {
+          job.looping = true;
+        }
+
       } catch (error) {
-        this.engine.events.emit("audio:error", {
-          error,
-          source: "ambience-scheduler",
-          key
-        });
-      }
+        if (!job.stopped) {
+          this.engine.events.emit("audio:error", {
+            error,
+            source: "ambience-scheduler",
+            key
+          });
 
-      if (repeat && !job.stopped) {
-        const delay =
-          minDelay +
-          Math.random() *
-          Math.max(0, maxDelay - minDelay);
-
-        job.timer = setTimeout(run, delay);
-      } else {
-        this.jobs.delete(key);
+          scheduleNext();
+        }
       }
     };
 
@@ -72,10 +96,12 @@ export class AmbienceScheduler {
 
     job.stopped = true;
 
-    clearTimeout(job.timer);
+    if (job.timer) {
+      clearTimeout(job.timer);
+    }
 
     this.engine.trackManager?.stop(
-      `ambience-scheduled:${key}`,
+      job.trackId,
       0.1,
       "schedule-cancelled"
     );
