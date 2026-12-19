@@ -1,9 +1,8 @@
 
-
 /*
  * Mehrdad Moshtaqi Website
  * Astronomical Clock Sync Engine
- * Version: 1.0.0
+ * Version: 1.0.1
  *
  * Responsibilities:
  * - UTC clock synchronization
@@ -40,10 +39,6 @@ function toDegrees(radians) {
   return radians * 180 / Math.PI;
 }
 
-function normalizeDegrees(value) {
-  return ((value % 360) + 360) % 360;
-}
-
 function dayOfYear(date) {
   const start = Date.UTC(
     date.getUTCFullYear(),
@@ -73,16 +68,8 @@ function solarPosition(date) {
     date.getUTCSeconds() / 3600;
 
   const daysInYear =
-    new Date(Date.UTC(
-      date.getUTCFullYear() + 1,
-      0,
-      1
-    )).getUTCFullYear() === date.getUTCFullYear() + 1
-      ? (
-          (Date.UTC(date.getUTCFullYear() + 1, 0, 1) -
-           Date.UTC(date.getUTCFullYear(), 0, 1)) / 86400000
-        )
-      : 365;
+    (Date.UTC(date.getUTCFullYear() + 1, 0, 1) -
+     Date.UTC(date.getUTCFullYear(), 0, 1)) / 86400000;
 
   const gamma =
     2 * Math.PI / daysInYear *
@@ -115,21 +102,24 @@ function calculateSunTimes(date, latitude, longitude, zenith) {
   const latRad = toRadians(latitude);
   const zenithRad = toRadians(zenith);
 
+  const numerator =
+    Math.cos(zenithRad) -
+    Math.sin(latRad) * Math.sin(declination);
+
   const denominator =
     Math.cos(latRad) * Math.cos(declination);
 
+  // At/very near the poles the denominator approaches zero.
+  // The numerator's sign distinguishes continuous daylight from darkness.
   if (Math.abs(denominator) < 1e-10) {
     return {
-      status: latitude >= 0 ? "polar-night" : "polar-day",
+      status: numerator > 0 ? "polar-night" : "polar-day",
       sunrise: null,
       sunset: null
     };
   }
 
-  const cosHourAngle = (
-    Math.cos(zenithRad) -
-    Math.sin(latRad) * Math.sin(declination)
-  ) / denominator;
+  const cosHourAngle = numerator / denominator;
 
   if (cosHourAngle > 1) {
     return {
@@ -199,6 +189,12 @@ export class ClockSync {
     this.timer = null;
     this.started = false;
     this.destroyed = false;
+
+    this.handleVisibilityChange =
+      this.handleVisibilityChange.bind(this);
+
+    this.handleWindowFocus =
+      this.handleWindowFocus.bind(this);
   }
 
   log(...args) {
@@ -373,6 +369,52 @@ export class ClockSync {
     return this.getState();
   }
 
+  handleVisibilityChange() {
+    if (
+      !this.destroyed &&
+      typeof document !== "undefined" &&
+      document.visibilityState === "visible"
+    ) {
+      this.refresh();
+    }
+  }
+
+  handleWindowFocus() {
+    if (!this.destroyed) this.refresh();
+  }
+
+  attachLifecycleListeners() {
+    if (typeof document !== "undefined") {
+      document.addEventListener(
+        "visibilitychange",
+        this.handleVisibilityChange
+      );
+    }
+
+    if (typeof window !== "undefined") {
+      window.addEventListener(
+        "focus",
+        this.handleWindowFocus
+      );
+    }
+  }
+
+  detachLifecycleListeners() {
+    if (typeof document !== "undefined") {
+      document.removeEventListener(
+        "visibilitychange",
+        this.handleVisibilityChange
+      );
+    }
+
+    if (typeof window !== "undefined") {
+      window.removeEventListener(
+        "focus",
+        this.handleWindowFocus
+      );
+    }
+  }
+
   schedule() {
     clearTimeout(this.timer);
 
@@ -392,6 +434,7 @@ export class ClockSync {
     if (this.started) return this.getState();
 
     this.started = true;
+    this.attachLifecycleListeners();
 
     this.refresh();
     this.schedule();
@@ -408,6 +451,7 @@ export class ClockSync {
     clearTimeout(this.timer);
 
     this.timer = null;
+    this.detachLifecycleListeners();
     this.listeners.clear();
   }
 }
