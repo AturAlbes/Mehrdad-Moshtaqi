@@ -31,6 +31,7 @@ export function createMehrdadAudioEngine(options = {}) {
   let initialized = false;
   let enabled = options.enabled !== false;
   let destroying = false;
+  let enableOperation = 0;
 
   const ensure = () => {
     if (destroying) {
@@ -104,7 +105,7 @@ export function createMehrdadAudioEngine(options = {}) {
   };
 
   const engine = {
-    version: "1.5.1",
+    version: "1.5.2",
     events,
 
     async unlock() {
@@ -123,20 +124,26 @@ export function createMehrdadAudioEngine(options = {}) {
     },
 
     async setEnabled(value) {
+      const operation = ++enableOperation;
+
       enabled = Boolean(value);
 
       if (!enabled && initialized) {
-        tracks.stopAll(0.12, "audio-disabled");
-
         if (managers) {
           managers.ambienceScheduler.stopAll();
           managers.npc.stopAll();
         }
 
+        tracks.stopAll(0.12, "audio-disabled");
+
         if (options.suspendWhenDisabled !== false) {
-          // Allow the scheduled fade-outs to finish before suspending.
-          await new Promise(resolve => setTimeout(resolve, 160));
-          await contextManager.suspend();
+          await new Promise(resolve =>
+            setTimeout(resolve, 180)
+          );
+
+          if (operation === enableOperation && !enabled) {
+            await contextManager.suspend();
+          }
         }
       } else if (
         enabled &&
@@ -217,10 +224,10 @@ export function createMehrdadAudioEngine(options = {}) {
       ensure();
 
       return {
-        play: options =>
+        play: effectOptions =>
           tracks.play({
-            ...options,
-            bus: options?.bus || "sfx"
+            ...effectOptions,
+            bus: effectOptions?.bus || "sfx"
           })
       };
     },
@@ -237,7 +244,7 @@ export function createMehrdadAudioEngine(options = {}) {
 
     getState() {
       return {
-        version: "1.5.1",
+        version: "1.5.2",
         initialized,
         enabled,
 
@@ -269,6 +276,7 @@ export function createMehrdadAudioEngine(options = {}) {
       if (destroying) return;
 
       destroying = true;
+      ++enableOperation;
 
       try {
         if (managers) {
@@ -279,9 +287,7 @@ export function createMehrdadAudioEngine(options = {}) {
           managers.scenes.reset();
         }
 
-        if (tracks) {
-          tracks.dispose("engine-destroy");
-        }
+        tracks?.dispose("engine-destroy");
 
         ducking?.clear();
         reverb?.dispose();
