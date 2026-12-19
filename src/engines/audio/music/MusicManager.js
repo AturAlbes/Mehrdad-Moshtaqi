@@ -8,10 +8,10 @@ export class MusicManager {
   }
 
   async play(options = {}) {
-    const id =
-      options.id ||
-      `music:${++this.serial}`;
+    const previousId = this.currentId;
+    const id = options.id || `music:${++this.serial}`;
 
+    // Start the replacement before fading out the previous music.
     const track = await this.tracks.play({
       ...options,
       id,
@@ -21,6 +21,14 @@ export class MusicManager {
 
     this.currentId = id;
 
+    if (previousId && previousId !== id) {
+      this.tracks.stop(
+        previousId,
+        options.crossfade ?? 0.8,
+        "music-replaced"
+      );
+    }
+
     return track;
   }
 
@@ -28,7 +36,6 @@ export class MusicManager {
     if (!this.currentId) return false;
 
     const id = this.currentId;
-
     this.currentId = null;
 
     return this.tracks.stop(
