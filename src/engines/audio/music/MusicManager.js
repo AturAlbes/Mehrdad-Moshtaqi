@@ -5,19 +5,33 @@ export class MusicManager {
     this.tracks = trackManager;
     this.currentId = null;
     this.serial = 0;
+    this.requestGeneration = 0;
   }
 
   async play(options = {}) {
+    const generation = ++this.requestGeneration;
     const previousId = this.currentId;
-    const id = options.id || `music:${++this.serial}`;
 
-    // Start the replacement before fading out the previous music.
+    const id =
+      options.id || `music:${++this.serial}`;
+
     const track = await this.tracks.play({
       ...options,
       id,
       bus: "music",
       loop: options.loop !== false
     });
+
+    // A newer request may have completed while this one was loading.
+    if (generation !== this.requestGeneration) {
+      this.tracks.stop(
+        id,
+        0,
+        "music-request-superseded"
+      );
+
+      return null;
+    }
 
     this.currentId = id;
 
@@ -33,10 +47,12 @@ export class MusicManager {
   }
 
   stop(fade = 0.5) {
-    if (!this.currentId) return false;
+    ++this.requestGeneration;
 
     const id = this.currentId;
     this.currentId = null;
+
+    if (!id) return false;
 
     return this.tracks.stop(
       id,
