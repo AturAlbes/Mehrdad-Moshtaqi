@@ -30,11 +30,7 @@ export class SceneAudioManager {
 
     this.engine.events.emit(
       "scene:transition-start",
-      {
-        previous,
-        sceneId,
-        groupId
-      }
+      { previous, sceneId, groupId }
     );
 
     let completion = Promise.resolve();
@@ -47,11 +43,16 @@ export class SceneAudioManager {
           .map(track => track.id)
       );
 
-      if (ids.size) {
+      if (ids.size > 0) {
         completion = new Promise(resolve => {
           let timer = null;
+          let unsubscribe = () => {};
+          let finished = false;
 
           const finish = () => {
+            if (finished) return;
+            finished = true;
+
             unsubscribe();
 
             if (timer !== null) {
@@ -61,7 +62,7 @@ export class SceneAudioManager {
             resolve();
           };
 
-          const unsubscribe = this.engine.events.on(
+          unsubscribe = this.engine.events.on(
             "track:ended",
             ({ id }) => {
               ids.delete(id);
@@ -72,29 +73,23 @@ export class SceneAudioManager {
             }
           );
 
-          // Safety bound for suspended/background contexts.
           timer = setTimeout(
             finish,
             Math.max(0, Number(fadeOut) || 0) * 1000 + 1000
           );
-
-          this.engine.trackManager.stopScene(
-            previous.sceneId,
-            fadeOut,
-            "scene-transition"
-          );
-
-          if (ids.size === 0) {
-            finish();
-          }
         });
       }
+
+      // Always stop pending tracks too, even if no active
+      // track existed when the transition began.
+      this.engine.trackManager.stopScene(
+        previous.sceneId,
+        fadeOut,
+        "scene-transition"
+      );
     }
 
-    this.current = {
-      sceneId,
-      groupId
-    };
+    this.current = { sceneId, groupId };
 
     await completion;
 
