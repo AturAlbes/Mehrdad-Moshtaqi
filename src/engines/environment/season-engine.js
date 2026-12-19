@@ -2,14 +2,14 @@
 /*
  * Mehrdad Moshtaqi Website
  * Astronomical Season Engine
- * Version: 1.0.2
+ * Version: 1.0.3
  *
  * Northern Hemisphere
  * Time reference: UTC
  */
 
 const DEFAULTS = {
-  apiUrl: "https://aa.navy.mil/api/seasons",
+  apiUrl: "https://aa.usno.navy.mil/api/seasons",
   apiId: "mehrdad",
   cacheKey: "mehrdad-astronomical-seasons",
   cacheTTL: 1000 * 60 * 60 * 24 * 180,
@@ -85,46 +85,74 @@ function normalizeEvent(item) {
     !Number.isInteger(month) ||
     !Number.isInteger(day) ||
     !SEASON_BY_MONTH[month] ||
-    item.phenom !== PHENOMENON_BY_MONTH[month] ||
     day < 1 ||
     day > 31
   ) {
     return null;
   }
 
-  try {
-    const { hour, minute, second } = parseTime(item.time);
+  let timestamp;
 
-    const timestamp = Date.UTC(
-      year,
-      month - 1,
-      day,
-      hour,
-      minute,
-      Math.floor(second),
-      Math.round((second % 1) * 1000)
-    );
+  /*
+   * Cached normalized event.
+   * Saved cache entries already contain timestamp and season.
+   */
+  if (Number.isFinite(item.timestamp)) {
+    timestamp = item.timestamp;
 
     const date = new Date(timestamp);
 
     if (
+      !Number.isFinite(date.getTime()) ||
       date.getUTCFullYear() !== year ||
       date.getUTCMonth() !== month - 1 ||
-      date.getUTCDate() !== day
+      date.getUTCDate() !== day ||
+      item.season !== SEASON_BY_MONTH[month]
     ) {
       return null;
     }
+  } else {
+    /*
+     * Original USNO API event.
+     */
+    if (item.phenom !== PHENOMENON_BY_MONTH[month]) {
+      return null;
+    }
 
-    return {
-      season: SEASON_BY_MONTH[month],
-      year,
-      month,
-      day,
-      timestamp
-    };
-  } catch {
-    return null;
+    try {
+      const { hour, minute, second } = parseTime(item.time);
+
+      timestamp = Date.UTC(
+        year,
+        month - 1,
+        day,
+        hour,
+        minute,
+        Math.floor(second),
+        Math.round((second % 1) * 1000)
+      );
+
+      const date = new Date(timestamp);
+
+      if (
+        date.getUTCFullYear() !== year ||
+        date.getUTCMonth() !== month - 1 ||
+        date.getUTCDate() !== day
+      ) {
+        return null;
+      }
+    } catch {
+      return null;
+    }
   }
+
+  return {
+    season: SEASON_BY_MONTH[month],
+    year,
+    month,
+    day,
+    timestamp
+  };
 }
 
 function normalizeEvents(items) {
@@ -146,20 +174,23 @@ function normalizeEvents(items) {
 }
 
 function hasFourOrderedEvents(events, year) {
-  const yearly = events.filter(event => event.year === year);
+  const yearly = events
+    .filter(event => event.year === year)
+    .sort((a, b) => a.timestamp - b.timestamp);
 
   if (yearly.length !== 4) return false;
 
-  const months = yearly.map(event => event.month);
+  const expectedMonths = [3, 6, 9, 12];
+  const expectedSeasons = [
+    "spring",
+    "summer",
+    "autumn",
+    "winter"
+  ];
 
-  return (
-    months[0] === 3 &&
-    months[1] === 6 &&
-    months[2] === 9 &&
-    months[3] === 12 &&
-    yearly.every((event, index) =>
-      event.season === ["spring", "summer", "autumn", "winter"][index]
-    )
+  return yearly.every((event, index) =>
+    event.month === expectedMonths[index] &&
+    event.season === expectedSeasons[index]
   );
 }
 
@@ -168,7 +199,9 @@ export class SeasonEngine {
     this.config = { ...DEFAULTS, ...options };
 
     this.fetchImpl = options.fetchImpl ||
-      (typeof fetch === "function" ? fetch.bind(globalThis) : null);
+      (typeof fetch === "function"
+        ? fetch.bind(globalThis)
+        : null);
 
     this.storage = options.storage === undefined
       ? this.getStorage()
@@ -366,17 +399,21 @@ export class SeasonEngine {
       });
 
       const response = await this.fetchImpl(
-        `${this.config.apiUrl}?${params}`,
+        `${this.config.apiUrl}?${params.toString()}`,
         {
           method: "GET",
           cache: "no-cache",
           signal: controller.signal,
-          headers: { Accept: "application/json" }
+          headers: {
+            Accept: "application/json"
+          }
         }
       );
 
-      if (!response.ok) {
-        throw new Error(`USNO HTTP ${response.status}`);
+      if (!response || !response.ok) {
+        throw new Error(
+          `USNO HTTP ${response?.status ?? "error"}`
+        );
       }
 
       const result = await response.json();
@@ -497,13 +534,17 @@ export class SeasonEngine {
       if (this.destroyed) return;
 
       this.lastError = null;
+
       const previous = this.currentSeason;
+
       const changed = this.updateSeason(
         this.findCurrentSeason(),
         "astronomical"
       );
 
-      if (!changed) this.emit(previous, "astronomical-data");
+      if (!changed) {
+        this.emit(previous, "astronomical-data");
+      }
 
       this.scheduleNextCheck();
     } catch (error) {
@@ -518,12 +559,15 @@ export class SeasonEngine {
         );
       } else {
         const previous = this.currentSeason;
+
         const changed = this.updateSeason(
           approximateSeason(this.now()),
           "fallback"
         );
 
-        if (!changed) this.emit(previous, "fallback");
+        if (!changed) {
+          this.emit(previous, "fallback");
+        }
       }
 
       clearTimeout(this.timer);
