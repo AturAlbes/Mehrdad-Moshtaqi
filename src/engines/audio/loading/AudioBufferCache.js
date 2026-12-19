@@ -10,8 +10,10 @@ export class AudioBufferCache {
     fetchImpl = globalThis.fetch?.bind(globalThis)
   } = {}) {
     this.context = context;
+
     this.maxEntries = Math.max(1, maxEntries | 0);
     this.maxBytes = Math.max(1024, maxBytes | 0);
+
     this.baseUrl = baseUrl;
     this.fetchImpl = fetchImpl;
 
@@ -31,47 +33,75 @@ export class AudioBufferCache {
       throw new DOMException("Aborted", "AbortError");
     }
 
-    if (this.cache.has(url)) {
-      const item = this.cache.get(url);
+    const cached = this.cache.get(url);
 
-      item.used = Date.now();
+    if (cached) {
+      cached.used = Date.now();
       this.hits++;
 
-      return item.buffer;
+      return cached.buffer;
     }
 
     this.misses++;
 
-    let task = this.pending.get(url);
+    let entry = this.pending.get(url);
 
-    if (!task) {
+    if (!entry) {
+      const controller = new AbortController();
       const generation = this.generation;
 
-      task = this.#fetchDecode(url, generation);
+      entry = {
+        controller,
+        generation,
+        promise: null,
+        subscribers: 0
+      };
 
-      this.pending.set(url, task);
-
-      task.finally(() => {
-        if (this.pending.get(url) === task) {
+      entry.promise = this.#fetchDecode(
+        url,
+        generation,
+        controller.signal
+      ).finally(() => {
+        if (this.pending.get(url) === entry) {
           this.pending.delete(url);
         }
-      }).catch(() => {});
+      });
+
+      this.pending.set(url, entry);
     }
 
     if (!signal) {
-      return task;
+      return entry.promise;
     }
 
+    if (signal.aborted) {
+      return Promise.reject(
+        new DOMException("Aborted", "AbortError")
+      );
+    }
+
+    entry.subscribers++;
+
     return new Promise((resolve, reject) => {
-      if (signal.aborted) {
-        reject(
-          new DOMException("Aborted", "AbortError")
-        );
-        return;
-      }
+      let settled = false;
 
       const cleanup = () => {
         signal.removeEventListener("abort", onAbort);
+
+        if (settled) return;
+
+        settled = true;
+        entry.subscribers = Math.max(
+          0,
+          entry.subscribers - 1
+        );
+
+        if (
+          entry.subscribers === 0 &&
+          this.pending.get(url) === entry
+        ) {
+          entry.controller.abort();
+        }
       };
 
       const onAbort = () => {
@@ -88,7 +118,7 @@ export class AudioBufferCache {
         { once: true }
       );
 
-      task.then(
+      entry.promise.then(
         value => {
           cleanup();
           resolve(value);
@@ -101,13 +131,14 @@ export class AudioBufferCache {
     });
   }
 
-  async #fetchDecode(url, generation) {
+  async #fetchDecode(url, generation, signal) {
     if (!this.fetchImpl) {
       throw new Error("fetch is unavailable.");
     }
 
     const response = await this.fetchImpl(url, {
-      credentials: "same-origin"
+      credentials: "same-origin",
+      signal
     });
 
     if (!response.ok) {
@@ -118,6 +149,10 @@ export class AudioBufferCache {
 
     const data = await response.arrayBuffer();
 
+    if (signal.aborted) {
+      throw new DOMException("Aborted", "AbortError");
+    }
+
     const buffer = await this.context.decodeAudioData(
       data.slice(0)
     );
@@ -127,9 +162,9 @@ export class AudioBufferCache {
       buffer.numberOfChannels *
       4;
 
-    // Do not repopulate the cache after clear() was called.
     if (
       generation === this.generation &&
+      !signal.aborted &&
       size <= this.maxBytes
     ) {
       this.#evict(size);
@@ -179,6 +214,12 @@ export class AudioBufferCache {
 
   clear() {
     this.generation++;
+
+    for (const entry of this.pending.values()) {
+      entry.controller.abort();
+    }
+
+    this.pending.clear();
     this.cache.clear();
     this.bytes = 0;
   }
