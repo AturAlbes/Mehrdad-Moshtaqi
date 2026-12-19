@@ -22,6 +22,7 @@ export class NPCAudioManager {
       sounds,
       active: true,
       timers: new Map(),
+      trackIds: new Set(),
       generation: 0
     };
 
@@ -43,33 +44,64 @@ export class NPCAudioManager {
       choice || npc.sounds[behavior];
 
     if (!selected?.src) {
-      throw new Error(
-        "NPC sound requires src."
-      );
+      throw new Error("NPC sound requires src.");
     }
 
+    const generation = npc.generation;
     const trackId =
       `npc:${id}:${behavior}:${++npc.generation}`;
 
-    return this.engine.trackManager.play({
-      ...selected,
-      ...config,
+    npc.trackIds.add(trackId);
 
-      id: trackId,
-      bus: config.bus || "npc",
-      volume: config.volume ?? 0.3,
-      loop: false,
+    try {
+      const track = await this.engine.trackManager.play({
+        ...selected,
+        ...config,
 
-      voiceGroup: `npc:${id}`,
-      npcId: id,
+        id: trackId,
+        bus: config.bus || "npc",
+        volume: config.volume ?? 0.3,
+        loop: false,
 
-      priority: config.priority ?? 1,
+        voiceGroup: `npc:${id}`,
+        npcId: id,
 
-      panning: {
-        mode: "3d",
-        position: config.position || npc.position
+        priority: config.priority ?? 1,
+
+        panning: {
+          mode: "3d",
+          position: config.position || npc.position
+        },
+
+        onEnded: ({ id: endedId, reason }) => {
+          npc.trackIds.delete(endedId);
+          config.onEnded?.({ id: endedId, reason });
+        }
+      });
+
+      // The NPC may have been stopped during buffer loading.
+      if (
+        !npc.active ||
+        npc.generation !== generation + 1
+      ) {
+        this.engine.trackManager.stop(
+          trackId,
+          0,
+          "npc-cancelled"
+        );
+
+        throw new DOMException(
+          "NPC playback cancelled.",
+          "AbortError"
+        );
       }
-    });
+
+      return track;
+
+    } catch (error) {
+      npc.trackIds.delete(trackId);
+      throw error;
+    }
   }
 
   schedule(
@@ -90,16 +122,15 @@ export class NPCAudioManager {
 
     this.cancel(id, behavior);
 
-    let timer;
-
-    timer = setTimeout(async () => {
-      if (npc.timers.get(behavior) !== timer) {
+    const timer = setTimeout(async () => {
+      if (
+        npc.timers.get(behavior) !== timer ||
+        !npc.active
+      ) {
         return;
       }
 
       npc.timers.delete(behavior);
-
-      if (!npc.active) return;
 
       try {
         await this.play(
@@ -109,11 +140,13 @@ export class NPCAudioManager {
           config
         );
       } catch (error) {
-        this.engine.events.emit("audio:error", {
-          error,
-          npcId: id,
-          behavior
-        });
+        if (error?.name !== "AbortError") {
+          this.engine.events.emit("audio:error", {
+            error,
+            npcId: id,
+            behavior
+          });
+        }
       }
     }, Math.max(
       0,
@@ -176,6 +209,18 @@ export class NPCAudioManager {
 
     npc.timers.clear();
 
+    // Stop pending loads as well as already playing tracks.
+    for (const trackId of npc.trackIds) {
+      this.engine.trackManager.stop(
+        trackId,
+        0.12,
+        "npc-stopped"
+      );
+    }
+
+    npc.trackIds.clear();
+
+    // Also catch any active track not present in the local set.
     for (const track of this.engine.trackManager.getAll()) {
       if (track.npcId === id) {
         this.engine.trackManager.stop(
@@ -191,7 +236,6 @@ export class NPCAudioManager {
 
   unregister(id) {
     this.stop(id);
-
     return this.npcs.delete(id);
   }
 
