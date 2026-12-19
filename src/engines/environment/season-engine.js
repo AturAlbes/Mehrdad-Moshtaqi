@@ -1,16 +1,15 @@
 
-
 /*
  * Mehrdad Moshtaqi Website
  * Astronomical Season Engine
- * Version: 1.0.1
+ * Version: 1.0.2
  *
  * Northern Hemisphere
  * Time reference: UTC
  */
 
 const DEFAULTS = {
-  apiUrl: "https://aa.usno.navy.mil/api/seasons",
+  apiUrl: "https://aa.navy.mil/api/seasons",
   apiId: "mehrdad",
   cacheKey: "mehrdad-astronomical-seasons",
   cacheTTL: 1000 * 60 * 60 * 24 * 180,
@@ -24,6 +23,13 @@ const SEASON_BY_MONTH = {
   6: "summer",
   9: "autumn",
   12: "winter"
+};
+
+const PHENOMENON_BY_MONTH = {
+  3: "Equinox",
+  6: "Solstice",
+  9: "Equinox",
+  12: "Solstice"
 };
 
 const VALID_SEASONS = [
@@ -79,9 +85,9 @@ function normalizeEvent(item) {
     !Number.isInteger(month) ||
     !Number.isInteger(day) ||
     !SEASON_BY_MONTH[month] ||
+    item.phenom !== PHENOMENON_BY_MONTH[month] ||
     day < 1 ||
-    day > 31 ||
-    !["Equinox", "Solstice"].includes(item.phenom)
+    day > 31
   ) {
     return null;
   }
@@ -150,7 +156,10 @@ function hasFourOrderedEvents(events, year) {
     months[0] === 3 &&
     months[1] === 6 &&
     months[2] === 9 &&
-    months[3] === 12
+    months[3] === 12 &&
+    yearly.every((event, index) =>
+      event.season === ["spring", "summer", "autumn", "winter"][index]
+    )
   );
 }
 
@@ -230,11 +239,10 @@ export class SeasonEngine {
 
   emit(previousSeason, reason) {
     const event = {
-      season: this.currentSeason,
+      ...this.getState(),
       previousSeason,
       reason,
-      timestamp: new Date(this.now()).toISOString(),
-      hasAstronomicalData: this.events.length > 0
+      timestamp: new Date(this.now()).toISOString()
     };
 
     for (const listener of this.listeners) {
@@ -306,6 +314,7 @@ export class SeasonEngine {
       const year = new Date(this.now()).getUTCFullYear();
 
       if (
+        !hasFourOrderedEvents(events, year - 1) ||
         !hasFourOrderedEvents(events, year) ||
         !hasFourOrderedEvents(events, year + 1)
       ) {
@@ -418,6 +427,7 @@ export class SeasonEngine {
     const events = normalizeEvents(results.flat());
 
     if (
+      !hasFourOrderedEvents(events, year - 1) ||
       !hasFourOrderedEvents(events, year) ||
       !hasFourOrderedEvents(events, year + 1)
     ) {
@@ -476,17 +486,24 @@ export class SeasonEngine {
         event => event.year === year + 1
       );
 
-      if (!hasCurrent || !hasNext) {
+      const hasPrevious = this.events.some(
+        event => event.year === year - 1
+      );
+
+      if (!hasPrevious || !hasCurrent || !hasNext) {
         await this.refreshAstronomicalEvents();
       }
 
       if (this.destroyed) return;
 
       this.lastError = null;
-      this.updateSeason(
+      const previous = this.currentSeason;
+      const changed = this.updateSeason(
         this.findCurrentSeason(),
         "astronomical"
       );
+
+      if (!changed) this.emit(previous, "astronomical-data");
 
       this.scheduleNextCheck();
     } catch (error) {
@@ -494,17 +511,19 @@ export class SeasonEngine {
 
       this.reportError(error);
 
-      // اگر داده قبلی معتبر داریم، آن را حفظ می‌کنیم.
       if (this.events.length > 0) {
         this.updateSeason(
           this.findCurrentSeason(),
           "cached"
         );
       } else {
-        this.updateSeason(
+        const previous = this.currentSeason;
+        const changed = this.updateSeason(
           approximateSeason(this.now()),
           "fallback"
         );
+
+        if (!changed) this.emit(previous, "fallback");
       }
 
       clearTimeout(this.timer);
