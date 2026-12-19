@@ -20,28 +20,39 @@ export class AmbienceScheduler {
     const job = {
       timer: null,
       stopped: false,
-      trackId: `ambience-scheduled:${key}`
+      trackId: `ambience-scheduled:${key}`,
+      generation: 0
     };
 
     this.jobs.set(key, job);
 
     const scheduleNext = () => {
       if (
-        !repeat ||
         job.stopped ||
         this.jobs.get(key) !== job
       ) {
+        return;
+      }
+
+      if (!repeat) {
         this.jobs.delete(key);
         return;
       }
 
-      const delay = Math.max(
+      const low = Math.max(
         0,
-        minDelay +
-        Math.random() * Math.max(0, maxDelay - minDelay)
+        Number(minDelay) || 0
       );
 
-      job.timer = setTimeout(run, delay);
+      const high = Math.max(
+        low,
+        Number(maxDelay) || low
+      );
+
+      job.timer = setTimeout(
+        run,
+        low + Math.random() * (high - low)
+      );
     };
 
     const run = async () => {
@@ -52,24 +63,32 @@ export class AmbienceScheduler {
         return;
       }
 
+      const generation = ++job.generation;
+
       try {
         await this.engine.ambience.play({
           ...options,
           id: job.trackId,
 
-          onEnded: () => {
-            options.onEnded?.();
-            scheduleNext();
+          onEnded: detail => {
+            options.onEnded?.(detail);
+
+            if (generation === job.generation) {
+              scheduleNext();
+            }
           }
         });
 
-        // A looping ambience stays active until explicitly cancelled.
-        if (options.loop !== false && repeat) {
+        // Looping ambience stays active until cancelled.
+        if (options.loop !== false) {
           job.looping = true;
         }
 
       } catch (error) {
-        if (!job.stopped) {
+        if (
+          !job.stopped &&
+          generation === job.generation
+        ) {
           this.engine.events.emit("audio:error", {
             error,
             source: "ambience-scheduler",
@@ -81,10 +100,12 @@ export class AmbienceScheduler {
       }
     };
 
-    job.timer = setTimeout(
-      run,
-      Math.max(0, minDelay)
+    const initialLow = Math.max(
+      0,
+      Number(minDelay) || 0
     );
+
+    job.timer = setTimeout(run, initialLow);
 
     return () => this.cancel(key);
   }
@@ -95,12 +116,13 @@ export class AmbienceScheduler {
     if (!job) return false;
 
     job.stopped = true;
+    job.generation++;
 
-    if (job.timer) {
+    if (job.timer !== null) {
       clearTimeout(job.timer);
     }
 
-    this.engine.trackManager?.stop(
+    this.engine.trackManager.stop(
       job.trackId,
       0.1,
       "schedule-cancelled"
