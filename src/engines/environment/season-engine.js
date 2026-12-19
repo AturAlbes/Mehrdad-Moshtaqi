@@ -3,47 +3,37 @@
 /*
  * Mehrdad Moshtaqi Website
  * Astronomical Season Engine
- * Version: 1.0.0
+ * Version: 1.0.1
  *
- * Responsibilities:
- * - Northern Hemisphere astronomical seasons
- * - USNO astronomical events
- * - Local cache with expiration
- * - Approximate fallback when data is unavailable
- * - Automatic season transition scheduling
- * - Change subscriptions
- *
- * Not responsible for:
- * - Day/Night detection
- * - Sunrise/Sunset calculations
- * - Light/Dark UI themes
+ * Northern Hemisphere
+ * Time reference: UTC
  */
 
-const DEFAULT_CONFIG = Object.freeze({
+const DEFAULTS = {
   apiUrl: "https://aa.usno.navy.mil/api/seasons",
   apiId: "mehrdad",
   cacheKey: "mehrdad-astronomical-seasons",
   cacheTTL: 1000 * 60 * 60 * 24 * 180,
-  fetchTimeout: 8000,
+  timeout: 8000,
   retryDelay: 60000,
   debug: false
-});
+};
 
-const SEASON_EVENTS = Object.freeze({
+const SEASON_BY_MONTH = {
   3: "spring",
   6: "summer",
   9: "autumn",
   12: "winter"
-});
+};
 
-const VALID_SEASONS = Object.freeze([
+const VALID_SEASONS = [
   "spring",
   "summer",
   "autumn",
   "winter"
-]);
+];
 
-function getApproximateSeason(now = Date.now()) {
+function approximateSeason(now) {
   const month = new Date(now).getUTCMonth() + 1;
 
   if (month >= 3 && month <= 5) return "spring";
@@ -53,13 +43,13 @@ function getApproximateSeason(now = Date.now()) {
   return "winter";
 }
 
-function parseAstronomicalTime(value) {
+function parseTime(value) {
   const match = String(value ?? "").trim().match(
     /^(\d{1,2}):(\d{2})(?::(\d{2}(?:\.\d+)?))?$/
   );
 
   if (!match) {
-    throw new Error("Invalid astronomical time format.");
+    throw new Error("Invalid astronomical time.");
   }
 
   const hour = Number(match[1]);
@@ -67,15 +57,9 @@ function parseAstronomicalTime(value) {
   const second = Number(match[3] || 0);
 
   if (
-    !Number.isInteger(hour) ||
-    !Number.isInteger(minute) ||
-    hour < 0 ||
-    hour > 23 ||
-    minute < 0 ||
-    minute > 59 ||
-    !Number.isFinite(second) ||
-    second < 0 ||
-    second >= 60
+    hour < 0 || hour > 23 ||
+    minute < 0 || minute > 59 ||
+    second < 0 || second >= 60
   ) {
     throw new Error("Invalid astronomical time values.");
   }
@@ -84,37 +68,26 @@ function parseAstronomicalTime(value) {
 }
 
 function normalizeEvent(item) {
-  if (!item || typeof item !== "object") {
-    return null;
-  }
+  if (!item || typeof item !== "object") return null;
 
-  const month = Number(item.month);
   const year = Number(item.year);
+  const month = Number(item.month);
   const day = Number(item.day);
 
-  const season = SEASON_EVENTS[month];
-
   if (
-    !season ||
     !Number.isInteger(year) ||
     !Number.isInteger(month) ||
     !Number.isInteger(day) ||
+    !SEASON_BY_MONTH[month] ||
     day < 1 ||
-    day > 31
-  ) {
-    return null;
-  }
-
-  if (
-    item.phenom !== "Equinox" &&
-    item.phenom !== "Solstice"
+    day > 31 ||
+    !["Equinox", "Solstice"].includes(item.phenom)
   ) {
     return null;
   }
 
   try {
-    const { hour, minute, second } =
-      parseAstronomicalTime(item.time);
+    const { hour, minute, second } = parseTime(item.time);
 
     const timestamp = Date.UTC(
       year,
@@ -129,7 +102,6 @@ function normalizeEvent(item) {
     const date = new Date(timestamp);
 
     if (
-      !Number.isFinite(timestamp) ||
       date.getUTCFullYear() !== year ||
       date.getUTCMonth() !== month - 1 ||
       date.getUTCDate() !== day
@@ -138,7 +110,7 @@ function normalizeEvent(item) {
     }
 
     return {
-      season,
+      season: SEASON_BY_MONTH[month],
       year,
       month,
       day,
@@ -149,19 +121,17 @@ function normalizeEvent(item) {
   }
 }
 
-function normalizeEvents(events) {
-  if (!Array.isArray(events)) {
-    return [];
-  }
-
-  const normalized = events
-    .map(normalizeEvent)
-    .filter(Boolean);
+function normalizeEvents(items) {
+  if (!Array.isArray(items)) return [];
 
   const unique = new Map();
 
-  for (const event of normalized) {
-    unique.set(event.timestamp, event);
+  for (const item of items) {
+    const event = normalizeEvent(item);
+
+    if (event) {
+      unique.set(event.timestamp, event);
+    }
   }
 
   return [...unique.values()].sort(
@@ -169,52 +139,49 @@ function normalizeEvents(events) {
   );
 }
 
-function isValidCachedEvents(events, currentYear) {
-  if (!Array.isArray(events)) {
-    return false;
-  }
+function hasFourOrderedEvents(events, year) {
+  const yearly = events.filter(event => event.year === year);
 
-  const years = new Set(
-    events.map(event => event.year)
-  );
+  if (yearly.length !== 4) return false;
+
+  const months = yearly.map(event => event.month);
 
   return (
-    years.has(currentYear) &&
-    years.has(currentYear + 1) &&
-    events.length >= 8
+    months[0] === 3 &&
+    months[1] === 6 &&
+    months[2] === 9 &&
+    months[3] === 12
   );
 }
 
 export class SeasonEngine {
   constructor(options = {}) {
-    this.config = {
-      ...DEFAULT_CONFIG,
-      ...options
-    };
+    this.config = { ...DEFAULTS, ...options };
 
     this.fetchImpl = options.fetchImpl ||
       (typeof fetch === "function" ? fetch.bind(globalThis) : null);
 
-    this.storage = options.storage ??
-      this.getDefaultStorage();
+    this.storage = options.storage === undefined
+      ? this.getStorage()
+      : options.storage;
 
     this.now = options.now || (() => Date.now());
 
     this.events = [];
-    this.currentSeason = getApproximateSeason(this.now());
+    this.currentSeason = approximateSeason(this.now());
 
     this.listeners = new Set();
+    this.controllers = new Set();
 
     this.timer = null;
     this.refreshPromise = null;
 
     this.started = false;
     this.destroyed = false;
-
     this.lastError = null;
   }
 
-  getDefaultStorage() {
+  getStorage() {
     try {
       return typeof localStorage !== "undefined"
         ? localStorage
@@ -251,25 +218,17 @@ export class SeasonEngine {
 
   onChange(callback) {
     if (typeof callback !== "function") {
-      throw new TypeError(
-        "SeasonEngine listener must be a function."
-      );
+      throw new TypeError("Listener must be a function.");
     }
 
-    if (this.destroyed) {
-      return () => {};
-    }
+    if (this.destroyed) return () => {};
 
     this.listeners.add(callback);
 
-    return () => {
-      this.listeners.delete(callback);
-    };
+    return () => this.listeners.delete(callback);
   }
 
-  emitChange(previousSeason, reason) {
-    if (this.destroyed) return;
-
+  emit(previousSeason, reason) {
     const event = {
       season: this.currentSeason,
       previousSeason,
@@ -287,66 +246,43 @@ export class SeasonEngine {
     }
   }
 
-  updateSeason(season, reason = "update") {
-    if (!VALID_SEASONS.includes(season)) {
-      return false;
-    }
+  updateSeason(season, reason) {
+    if (!VALID_SEASONS.includes(season)) return false;
+    if (season === this.currentSeason) return false;
 
-    if (season === this.currentSeason) {
-      return false;
-    }
-
-    const previousSeason = this.currentSeason;
-
+    const previous = this.currentSeason;
     this.currentSeason = season;
 
-    this.log(
-      "Season changed:",
-      previousSeason,
-      "->",
-      season
-    );
-
-    this.emitChange(previousSeason, reason);
+    this.log("Season changed:", previous, "->", season);
+    this.emit(previous, reason);
 
     return true;
   }
 
   findCurrentSeason(now = this.now()) {
-    if (this.events.length === 0) {
-      return getApproximateSeason(now);
-    }
-
-    let currentEvent = null;
+    let previous = null;
 
     for (const event of this.events) {
-      if (event.timestamp <= now) {
-        currentEvent = event;
-      } else {
-        break;
-      }
+      if (event.timestamp > now) break;
+      previous = event;
     }
 
-    return currentEvent
-      ? currentEvent.season
-      : getApproximateSeason(now);
+    return previous
+      ? previous.season
+      : approximateSeason(now);
   }
 
   getNextSeasonEvent(now = this.now()) {
-    return (
-      this.events.find(event => event.timestamp > now) ||
-      null
-    );
+    return this.events.find(
+      event => event.timestamp > now
+    ) || null;
   }
 
   loadCache() {
     if (!this.storage) return null;
 
     try {
-      const raw = this.storage.getItem(
-        this.config.cacheKey
-      );
-
+      const raw = this.storage.getItem(this.config.cacheKey);
       if (!raw) return null;
 
       const parsed = JSON.parse(raw);
@@ -362,20 +298,17 @@ export class SeasonEngine {
 
       const age = this.now() - parsed.savedAt;
 
-      if (
-        age < 0 ||
-        age > this.config.cacheTTL
-      ) {
+      if (age < 0 || age > this.config.cacheTTL) {
         return null;
       }
 
       const events = normalizeEvents(parsed.events);
+      const year = new Date(this.now()).getUTCFullYear();
 
-      const currentYear = new Date(
-        this.now()
-      ).getUTCFullYear();
-
-      if (!isValidCachedEvents(events, currentYear)) {
+      if (
+        !hasFourOrderedEvents(events, year) ||
+        !hasFourOrderedEvents(events, year + 1)
+      ) {
         return null;
       }
 
@@ -403,16 +336,18 @@ export class SeasonEngine {
     }
   }
 
-  async loadAstronomicalYear(year) {
+  async loadYear(year) {
     if (!this.fetchImpl) {
       throw new Error("Fetch API is unavailable.");
     }
 
     const controller = new AbortController();
+    this.controllers.add(controller);
 
-    const timeoutId = setTimeout(() => {
-      controller.abort();
-    }, this.config.fetchTimeout);
+    const timeoutId = setTimeout(
+      () => controller.abort(),
+      this.config.timeout
+    );
 
     try {
       const params = new URLSearchParams({
@@ -421,21 +356,18 @@ export class SeasonEngine {
         ID: this.config.apiId
       });
 
-      const url = `${this.config.apiUrl}?${params.toString()}`;
-
-      const response = await this.fetchImpl(url, {
-        method: "GET",
-        cache: "no-cache",
-        signal: controller.signal,
-        headers: {
-          Accept: "application/json"
+      const response = await this.fetchImpl(
+        `${this.config.apiUrl}?${params}`,
+        {
+          method: "GET",
+          cache: "no-cache",
+          signal: controller.signal,
+          headers: { Accept: "application/json" }
         }
-      });
+      );
 
       if (!response.ok) {
-        throw new Error(
-          `USNO request failed: HTTP ${response.status}`
-        );
+        throw new Error(`USNO HTTP ${response.status}`);
       }
 
       const result = await response.json();
@@ -445,59 +377,57 @@ export class SeasonEngine {
         result.error ||
         !Array.isArray(result.data)
       ) {
+        throw new Error(`Invalid USNO data for ${year}.`);
+      }
+
+      const events = normalizeEvents(result.data)
+        .filter(event => event.year === year);
+
+      if (!hasFourOrderedEvents(events, year)) {
+        throw new Error(`Incomplete season data for ${year}.`);
+      }
+
+      return events;
+    } catch (error) {
+      if (controller.signal.aborted) {
         throw new Error(
-          `Invalid USNO response for year ${year}.`
+          this.destroyed
+            ? "Season engine stopped."
+            : `USNO request timed out for ${year}.`
         );
       }
 
-      const events = normalizeEvents(result.data);
-
-      const yearEvents = events.filter(
-        event => event.year === year
-      );
-
-      if (yearEvents.length < 4) {
-        throw new Error(
-          `Incomplete astronomical data for ${year}.`
-        );
-      }
-
-      return yearEvents;
+      throw error;
     } finally {
       clearTimeout(timeoutId);
+      this.controllers.delete(controller);
     }
   }
 
   async refreshAstronomicalEvents() {
-    const year = new Date(
-      this.now()
-    ).getUTCFullYear();
+    const year = new Date(this.now()).getUTCFullYear();
 
     const results = await Promise.all([
-      this.loadAstronomicalYear(year - 1),
-      this.loadAstronomicalYear(year),
-      this.loadAstronomicalYear(year + 1)
+      this.loadYear(year - 1),
+      this.loadYear(year),
+      this.loadYear(year + 1)
     ]);
+
+    if (this.destroyed) return;
 
     const events = normalizeEvents(results.flat());
 
-    if (!isValidCachedEvents(events, year)) {
-      throw new Error(
-        "Insufficient astronomical season data."
-      );
+    if (
+      !hasFourOrderedEvents(events, year) ||
+      !hasFourOrderedEvents(events, year + 1)
+    ) {
+      throw new Error("Astronomical event validation failed.");
     }
-
-    if (this.destroyed) return;
 
     this.events = events;
     this.saveCache(events);
 
-    this.log(
-      "Astronomical data updated:",
-      year - 1,
-      year,
-      year + 1
-    );
+    this.log("Astronomical data updated.");
   }
 
   scheduleNextCheck() {
@@ -506,25 +436,15 @@ export class SeasonEngine {
 
     if (this.destroyed) return;
 
-    const nextEvent = this.getNextSeasonEvent();
+    const next = this.getNextSeasonEvent();
 
-    if (!nextEvent) {
-      this.timer = setTimeout(
-        () => this.refresh(),
-        this.config.retryDelay
-      );
-
-      return;
-    }
-
-    const delay = Math.max(
-      1000,
-      nextEvent.timestamp - this.now() + 1500
-    );
+    const delay = next
+      ? Math.max(1000, next.timestamp - this.now() + 1500)
+      : this.config.retryDelay;
 
     this.timer = setTimeout(
       () => this.refresh(),
-      delay
+      Math.min(delay, 2147483647)
     );
   }
 
@@ -545,46 +465,49 @@ export class SeasonEngine {
   }
 
   async performRefresh() {
-    if (this.destroyed) return;
-
     try {
-      const currentYear = new Date(
-        this.now()
-      ).getUTCFullYear();
+      const year = new Date(this.now()).getUTCFullYear();
 
-      const hasCurrentYear = this.events.some(
-        event => event.year === currentYear
+      const hasCurrent = this.events.some(
+        event => event.year === year
       );
 
-      const hasNextYear = this.events.some(
-        event => event.year === currentYear + 1
+      const hasNext = this.events.some(
+        event => event.year === year + 1
       );
 
-      if (!hasCurrentYear || !hasNextYear) {
+      if (!hasCurrent || !hasNext) {
         await this.refreshAstronomicalEvents();
       }
 
       if (this.destroyed) return;
 
       this.lastError = null;
-
-      const season = this.findCurrentSeason();
-
-      this.updateSeason(season, "astronomical");
+      this.updateSeason(
+        this.findCurrentSeason(),
+        "astronomical"
+      );
 
       this.scheduleNextCheck();
-
     } catch (error) {
       if (this.destroyed) return;
 
       this.reportError(error);
 
-      if (this.events.length === 0) {
+      // اگر داده قبلی معتبر داریم، آن را حفظ می‌کنیم.
+      if (this.events.length > 0) {
         this.updateSeason(
-          getApproximateSeason(this.now()),
+          this.findCurrentSeason(),
+          "cached"
+        );
+      } else {
+        this.updateSeason(
+          approximateSeason(this.now()),
           "fallback"
         );
       }
+
+      clearTimeout(this.timer);
 
       this.timer = setTimeout(
         () => this.refresh(),
@@ -595,26 +518,22 @@ export class SeasonEngine {
 
   async start() {
     if (this.destroyed) {
-      throw new Error(
-        "Cannot start a destroyed SeasonEngine."
-      );
+      throw new Error("Cannot start a destroyed engine.");
     }
 
     if (this.started) return;
 
     this.started = true;
 
-    const cachedEvents = this.loadCache();
+    const cached = this.loadCache();
 
-    if (cachedEvents) {
-      this.events = cachedEvents;
+    if (cached) {
+      this.events = cached;
 
       this.updateSeason(
         this.findCurrentSeason(),
         "cache"
       );
-
-      this.log("Astronomical cache loaded.");
     }
 
     await this.refresh();
@@ -627,8 +546,11 @@ export class SeasonEngine {
 
     clearTimeout(this.timer);
 
-    this.timer = null;
+    for (const controller of this.controllers) {
+      controller.abort();
+    }
 
+    this.controllers.clear();
     this.listeners.clear();
 
     this.log("Engine destroyed.");
