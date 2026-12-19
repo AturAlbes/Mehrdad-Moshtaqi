@@ -22,9 +22,7 @@ export class SceneAudioManager {
       typeof sceneId !== "string" ||
       !sceneId.trim()
     ) {
-      throw new TypeError(
-        "sceneId is required."
-      );
+      throw new TypeError("sceneId is required.");
     }
 
     const generation = ++this.generation;
@@ -39,12 +37,58 @@ export class SceneAudioManager {
       }
     );
 
+    let completion = Promise.resolve();
+
     if (stopPrevious && previous.sceneId) {
-      this.engine.trackManager.stopScene(
-        previous.sceneId,
-        fadeOut,
-        "scene-transition"
+      const ids = new Set(
+        this.engine.trackManager
+          .getAll()
+          .filter(track => track.sceneId === previous.sceneId)
+          .map(track => track.id)
       );
+
+      if (ids.size) {
+        completion = new Promise(resolve => {
+          let timer = null;
+
+          const finish = () => {
+            unsubscribe();
+
+            if (timer !== null) {
+              clearTimeout(timer);
+            }
+
+            resolve();
+          };
+
+          const unsubscribe = this.engine.events.on(
+            "track:ended",
+            ({ id }) => {
+              ids.delete(id);
+
+              if (ids.size === 0) {
+                finish();
+              }
+            }
+          );
+
+          // Safety bound for suspended/background contexts.
+          timer = setTimeout(
+            finish,
+            Math.max(0, Number(fadeOut) || 0) * 1000 + 1000
+          );
+
+          this.engine.trackManager.stopScene(
+            previous.sceneId,
+            fadeOut,
+            "scene-transition"
+          );
+
+          if (ids.size === 0) {
+            finish();
+          }
+        });
+      }
     }
 
     this.current = {
@@ -52,11 +96,7 @@ export class SceneAudioManager {
       groupId
     };
 
-    if (fadeOut > 0) {
-      await new Promise(resolve => {
-        setTimeout(resolve, fadeOut * 1000);
-      });
-    }
+    await completion;
 
     if (generation !== this.generation) {
       return false;
