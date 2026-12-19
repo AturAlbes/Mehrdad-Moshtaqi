@@ -38,7 +38,6 @@ export class AudioBufferCache {
     if (cached) {
       cached.used = Date.now();
       this.hits++;
-
       return cached.buffer;
     }
 
@@ -70,27 +69,21 @@ export class AudioBufferCache {
       this.pending.set(url, entry);
     }
 
-    if (!signal) {
-      return entry.promise;
-    }
-
-    if (signal.aborted) {
-      return Promise.reject(
-        new DOMException("Aborted", "AbortError")
-      );
-    }
-
+    // Every caller is counted, including callers without a signal.
     entry.subscribers++;
 
     return new Promise((resolve, reject) => {
       let settled = false;
 
       const cleanup = () => {
-        signal.removeEventListener("abort", onAbort);
+        if (signal) {
+          signal.removeEventListener("abort", onAbort);
+        }
 
         if (settled) return;
 
         settled = true;
+
         entry.subscribers = Math.max(
           0,
           entry.subscribers - 1
@@ -100,6 +93,7 @@ export class AudioBufferCache {
           entry.subscribers === 0 &&
           this.pending.get(url) === entry
         ) {
+          this.pending.delete(url);
           entry.controller.abort();
         }
       };
@@ -112,18 +106,24 @@ export class AudioBufferCache {
         );
       };
 
-      signal.addEventListener(
-        "abort",
-        onAbort,
-        { once: true }
-      );
+      if (signal) {
+        signal.addEventListener(
+          "abort",
+          onAbort,
+          { once: true }
+        );
+      }
 
       entry.promise.then(
         value => {
+          if (settled) return;
+
           cleanup();
           resolve(value);
         },
         error => {
+          if (settled) return;
+
           cleanup();
           reject(error);
         }
