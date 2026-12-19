@@ -23,7 +23,8 @@ export class NPCAudioManager {
       active: true,
       timers: new Map(),
       trackIds: new Set(),
-      generation: 0
+      generation: 0,
+      trackSerial: 0
     };
 
     this.npcs.set(id, npc);
@@ -49,7 +50,7 @@ export class NPCAudioManager {
 
     const generation = npc.generation;
     const trackId =
-      `npc:${id}:${behavior}:${++npc.generation}`;
+      `npc:${id}:${behavior}:${++npc.trackSerial}`;
 
     npc.trackIds.add(trackId);
 
@@ -79,10 +80,9 @@ export class NPCAudioManager {
         }
       });
 
-      // The NPC may have been stopped during buffer loading.
       if (
         !npc.active ||
-        npc.generation !== generation + 1
+        npc.generation !== generation
       ) {
         this.engine.trackManager.stop(
           trackId,
@@ -209,7 +209,6 @@ export class NPCAudioManager {
 
     npc.timers.clear();
 
-    // Stop pending loads as well as already playing tracks.
     for (const trackId of npc.trackIds) {
       this.engine.trackManager.stop(
         trackId,
@@ -220,7 +219,6 @@ export class NPCAudioManager {
 
     npc.trackIds.clear();
 
-    // Also catch any active track not present in the local set.
     for (const track of this.engine.trackManager.getAll()) {
       if (track.npcId === id) {
         this.engine.trackManager.stop(
