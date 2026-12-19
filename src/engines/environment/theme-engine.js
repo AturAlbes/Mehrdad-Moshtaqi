@@ -1,9 +1,8 @@
 
-
 /*
  * Mehrdad Moshtaqi Website
  * UI Theme Engine
- * Version: 1.0.0
+ * Version: 1.0.1
  *
  * Responsibilities:
  * - Light and Dark UI themes
@@ -16,7 +15,7 @@
  */
 
 const DEFAULTS = {
-  storageKey: "mehrdad-site-theme",
+  storageKey: "mehrdad-ui-theme",
   defaultPreference: "auto",
   debug: false
 };
@@ -163,16 +162,36 @@ export class ThemeEngine {
       }
     }
 
-    if (typeof window !== "undefined") {
-      window.dispatchEvent(
-        new CustomEvent("sitethemechange", {
+    if (
+      typeof window !== "undefined" &&
+      typeof window.dispatchEvent === "function"
+    ) {
+      let browserEvent = null;
+
+      if (typeof CustomEvent === "function") {
+        browserEvent = new CustomEvent("sitethemechange", {
           detail: event
-        })
-      );
+        });
+      } else if (
+        typeof document !== "undefined" &&
+        typeof document.createEvent === "function"
+      ) {
+        browserEvent = document.createEvent("CustomEvent");
+        browserEvent.initCustomEvent(
+          "sitethemechange",
+          false,
+          false,
+          event
+        );
+      }
+
+      if (browserEvent) {
+        window.dispatchEvent(browserEvent);
+      }
     }
   }
 
-  applyTheme(theme, reason = "update") {
+  applyTheme(theme, reason = "update", notifyWhenUnchanged = false) {
     if (
       this.destroyed ||
       !["light", "dark"].includes(theme)
@@ -200,7 +219,7 @@ export class ThemeEngine {
       );
     }
 
-    if (changed) {
+    if (changed || notifyWhenUnchanged) {
       this.emit(reason);
     }
 
@@ -216,13 +235,16 @@ export class ThemeEngine {
 
     if (this.destroyed) return this.getState();
 
+    const preferenceChanged = this.preference !== preference;
+
     this.preference = preference;
 
     this.savePreference(preference);
 
     this.applyTheme(
       this.resolveTheme(),
-      "preference"
+      "preference",
+      preferenceChanged
     );
 
     return this.getState();
@@ -295,7 +317,8 @@ export class ThemeEngine {
 
     this.applyTheme(
       this.resolveTheme(),
-      "initialization"
+      "initialization",
+      true
     );
 
     this.log("Theme engine initialized.", this.getState());
