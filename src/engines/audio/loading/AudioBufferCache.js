@@ -21,6 +21,7 @@ export class AudioBufferCache {
     this.bytes = 0;
     this.hits = 0;
     this.misses = 0;
+    this.generation = 0;
   }
 
   async load(src, { signal } = {}) {
@@ -44,7 +45,9 @@ export class AudioBufferCache {
     let task = this.pending.get(url);
 
     if (!task) {
-      task = this.#fetchDecode(url);
+      const generation = this.generation;
+
+      task = this.#fetchDecode(url, generation);
 
       this.pending.set(url, task);
 
@@ -55,23 +58,50 @@ export class AudioBufferCache {
       }).catch(() => {});
     }
 
-    if (!signal) return task;
+    if (!signal) {
+      return task;
+    }
 
-    return Promise.race([
-      task,
-      new Promise((_, reject) => {
-        signal.addEventListener(
-          "abort",
-          () => reject(
-            new DOMException("Aborted", "AbortError")
-          ),
-          { once: true }
+    return new Promise((resolve, reject) => {
+      if (signal.aborted) {
+        reject(
+          new DOMException("Aborted", "AbortError")
         );
-      })
-    ]);
+        return;
+      }
+
+      const cleanup = () => {
+        signal.removeEventListener("abort", onAbort);
+      };
+
+      const onAbort = () => {
+        cleanup();
+
+        reject(
+          new DOMException("Aborted", "AbortError")
+        );
+      };
+
+      signal.addEventListener(
+        "abort",
+        onAbort,
+        { once: true }
+      );
+
+      task.then(
+        value => {
+          cleanup();
+          resolve(value);
+        },
+        error => {
+          cleanup();
+          reject(error);
+        }
+      );
+    });
   }
 
-  async #fetchDecode(url) {
+  async #fetchDecode(url, generation) {
     if (!this.fetchImpl) {
       throw new Error("fetch is unavailable.");
     }
@@ -97,7 +127,11 @@ export class AudioBufferCache {
       buffer.numberOfChannels *
       4;
 
-    if (size <= this.maxBytes) {
+    // Do not repopulate the cache after clear() was called.
+    if (
+      generation === this.generation &&
+      size <= this.maxBytes
+    ) {
       this.#evict(size);
 
       this.cache.set(url, {
@@ -144,6 +178,7 @@ export class AudioBufferCache {
   }
 
   clear() {
+    this.generation++;
     this.cache.clear();
     this.bytes = 0;
   }
