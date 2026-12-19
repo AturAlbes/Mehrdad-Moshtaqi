@@ -48,7 +48,11 @@ export class TrackManager {
     this.cancelPending(id);
 
     const controller = new AbortController();
-    const token = { controller };
+
+    const token = {
+      controller,
+      sceneId: options.sceneId ?? null
+    };
 
     this.pending.set(id, token);
 
@@ -71,6 +75,10 @@ export class TrackManager {
       this.pending.get(id) !== token ||
       !this.canPlay()
     ) {
+      if (this.pending.get(id) === token) {
+        this.pending.delete(id);
+      }
+
       throw new DOMException(
         "Track request cancelled.",
         "AbortError"
@@ -85,7 +93,6 @@ export class TrackManager {
   #start(id, buffer, options) {
     const busName = options.bus || "sfx";
 
-    // Validate before allocating any Web Audio nodes.
     if (
       options.stereoWidth != null &&
       buffer.numberOfChannels < 2
@@ -97,211 +104,239 @@ export class TrackManager {
 
     const busNode = this.mixer.getBus(busName);
 
-    const source = this.context.createBufferSource();
-    const gain = this.context.createGain();
-    const occlusionGain = this.context.createGain();
-    const output = this.context.createGain();
-
-    source.buffer = buffer;
-    source.loop = Boolean(options.loop);
-
-    source.playbackRate.value = clamp(
-      options.playbackRate ?? 1,
-      0.25,
-      4
-    );
-
-    gain.gain.value = 0;
-    occlusionGain.gain.value = 1;
-
-    gain.connect(occlusionGain);
-
-    let tail = occlusionGain;
+    let source = null;
+    let gain = null;
+    let occlusionGain = null;
+    let output = null;
     let spatialNode = null;
     let panNode = null;
     let widthProcessor = null;
+    let voiceId = null;
+    let track = null;
 
-    if (options.panning?.mode === "3d") {
-      spatialNode = this.context.createPanner();
-
-      const panning = options.panning;
-
-      spatialNode.panningModel =
-        panning.panningModel === "equalpower"
-          ? "equalpower"
-          : "HRTF";
-
-      spatialNode.distanceModel = [
-        "linear",
-        "inverse",
-        "exponential"
-      ].includes(panning.distanceModel)
-        ? panning.distanceModel
-        : "inverse";
-
-      spatialNode.refDistance = Math.max(
-        0.001,
-        Number(panning.refDistance ?? 1)
-      );
-
-      spatialNode.maxDistance = Math.max(
-        spatialNode.refDistance,
-        Number(panning.maxDistance ?? 100)
-      );
-
-      spatialNode.rolloffFactor = Math.max(
-        0,
-        Number(panning.rolloffFactor ?? 1)
-      );
-
-      const position = panning.position || {};
-
-      if (spatialNode.positionX) {
-        spatialNode.positionX.value = +position.x || 0;
-        spatialNode.positionY.value = +position.y || 0;
-        spatialNode.positionZ.value = +position.z || 0;
-      } else {
-        spatialNode.setPosition?.(
-          +position.x || 0,
-          +position.y || 0,
-          +position.z || 0
-        );
-      }
-
-      tail.connect(spatialNode);
-      tail = spatialNode;
-
-    } else if (options.panning?.mode === "stereo") {
-      panNode = this.context.createStereoPanner();
-
-      panNode.pan.value = clamp(
-        options.panning.pan ?? 0,
-        -1,
-        1
-      );
-
-      tail.connect(panNode);
-      tail = panNode;
-    }
-
-    if (options.stereoWidth != null) {
-      widthProcessor = new StereoWidthProcessor(
-        this.context,
-        gain,
-        options.stereoWidth
-      );
-
-      source.connect(widthProcessor.input);
-
-    } else {
-      source.connect(gain);
-    }
-
-    tail.connect(output);
-    output.connect(busNode);
-
-    const voiceId = this.limiter.acquire({
-      id,
-      priority: options.priority ?? 0,
-      interruptible: options.interruptible !== false,
-      onSteal: () => {
-        this.stop(id, 0, "voice-stolen");
-      }
-    });
-
-    if (!voiceId) {
+    const cleanupNodes = () => {
       disconnect(source);
       disconnect(gain);
       disconnect(occlusionGain);
       disconnect(output);
       disconnect(spatialNode);
       disconnect(panNode);
+
       widthProcessor?.disconnect();
-
-      throw new Error(
-        "Maximum simultaneous audio voices reached."
-      );
-    }
-
-    const track = {
-      id,
-      src: options.src,
-      bus: busName,
-      busNode,
-      buffer,
-      source,
-      gain,
-      occlusionGain,
-      occlusionFilter: null,
-      output,
-      spatialNode,
-      panNode,
-      widthProcessor,
-      voiceId,
-      voiceGroup: options.voiceGroup ?? null,
-      npcId: options.npcId ?? null,
-      sceneId: options.sceneId ?? null,
-      state: "playing",
-      startedAt: this.context.currentTime,
-      loop: source.loop,
-      duckRelease: null,
-      onEnded: options.onEnded,
-      stopTimer: null
     };
-
-    this.tracks.set(id, track);
-
-    if (options.duckOthers) {
-      track.duckRelease = this.ducking.duck(
-        id,
-        typeof options.duckOthers === "object"
-          ? options.duckOthers
-          : {}
-      );
-    }
-
-    source.onended = () => {
-      this.#finalize(id, track, "ended");
-    };
-
-    const startAt =
-      this.context.currentTime +
-      Math.max(0, Number(options.delay) || 0);
-
-    const fadeIn = Math.max(
-      0,
-      Number(options.fadeIn ?? 0.08)
-    );
-
-    gain.gain.setValueAtTime(
-      0,
-      this.context.currentTime
-    );
-
-    gain.gain.setValueAtTime(0, startAt);
-
-    gain.gain.linearRampToValueAtTime(
-      clamp(options.volume ?? 1),
-      startAt + fadeIn
-    );
 
     try {
+      source = this.context.createBufferSource();
+      gain = this.context.createGain();
+      occlusionGain = this.context.createGain();
+      output = this.context.createGain();
+
+      source.buffer = buffer;
+      source.loop = Boolean(options.loop);
+
+      source.playbackRate.value = clamp(
+        options.playbackRate ?? 1,
+        0.25,
+        4
+      );
+
+      gain.gain.value = 0;
+      occlusionGain.gain.value = 1;
+
+      let tail = occlusionGain;
+
+      gain.connect(occlusionGain);
+
+      if (options.panning?.mode === "3d") {
+        spatialNode = this.context.createPanner();
+
+        const p = options.panning;
+
+        spatialNode.panningModel =
+          p.panningModel === "equalpower"
+            ? "equalpower"
+            : "HRTF";
+
+        spatialNode.distanceModel = [
+          "linear",
+          "inverse",
+          "exponential"
+        ].includes(p.distanceModel)
+          ? p.distanceModel
+          : "inverse";
+
+        spatialNode.refDistance = Math.max(
+          0.001,
+          Number(p.refDistance ?? 1)
+        );
+
+        spatialNode.maxDistance = Math.max(
+          spatialNode.refDistance,
+          Number(p.maxDistance ?? 100)
+        );
+
+        spatialNode.rolloffFactor = Math.max(
+          0,
+          Number(p.rolloffFactor ?? 1)
+        );
+
+        const position = p.position || {};
+
+        if (spatialNode.positionX) {
+          spatialNode.positionX.value = +position.x || 0;
+          spatialNode.positionY.value = +position.y || 0;
+          spatialNode.positionZ.value = +position.z || 0;
+        } else {
+          spatialNode.setPosition?.(
+            +position.x || 0,
+            +position.y || 0,
+            +position.z || 0
+          );
+        }
+
+        tail.connect(spatialNode);
+        tail = spatialNode;
+
+      } else if (options.panning?.mode === "stereo") {
+        panNode = this.context.createStereoPanner();
+
+        panNode.pan.value = clamp(
+          options.panning.pan ?? 0,
+          -1,
+          1
+        );
+
+        tail.connect(panNode);
+        tail = panNode;
+      }
+
+      if (options.stereoWidth != null) {
+        widthProcessor = new StereoWidthProcessor(
+          this.context,
+          gain,
+          options.stereoWidth
+        );
+
+        source.connect(widthProcessor.input);
+
+      } else {
+        source.connect(gain);
+      }
+
+      tail.connect(output);
+      output.connect(busNode);
+
+      voiceId = this.limiter.acquire({
+        id,
+        priority: options.priority ?? 0,
+        interruptible: options.interruptible !== false,
+
+        onSteal: () => {
+          this.stop(id, 0, "voice-stolen");
+        }
+      });
+
+      if (!voiceId) {
+        throw new Error(
+          "Maximum simultaneous audio voices reached."
+        );
+      }
+
+      track = {
+        id,
+        src: options.src,
+        bus: busName,
+        busNode,
+        buffer,
+
+        source,
+        gain,
+        occlusionGain,
+        occlusionFilter: null,
+        output,
+
+        spatialNode,
+        panNode,
+        widthProcessor,
+
+        voiceId,
+
+        voiceGroup: options.voiceGroup ?? null,
+        npcId: options.npcId ?? null,
+        sceneId: options.sceneId ?? null,
+
+        state: "playing",
+        startedAt: this.context.currentTime,
+
+        loop: source.loop,
+        duckRelease: null,
+
+        onEnded: options.onEnded,
+        stopReason: "ended"
+      };
+
+      this.tracks.set(id, track);
+
+      if (options.duckOthers) {
+        track.duckRelease = this.ducking.duck(
+          id,
+          typeof options.duckOthers === "object"
+            ? options.duckOthers
+            : {}
+        );
+      }
+
+      source.onended = () => {
+        this.#finalize(id, track, track.stopReason);
+      };
+
+      const startAt =
+        this.context.currentTime +
+        Math.max(0, Number(options.delay) || 0);
+
+      const fadeIn = Math.max(
+        0,
+        Number(options.fadeIn ?? 0.08)
+      );
+
+      gain.gain.setValueAtTime(
+        0,
+        this.context.currentTime
+      );
+
+      gain.gain.setValueAtTime(0, startAt);
+
+      gain.gain.linearRampToValueAtTime(
+        clamp(options.volume ?? 1),
+        startAt + fadeIn
+      );
+
       source.start(
         startAt,
         Math.max(0, Number(options.offset) || 0)
       );
+
+      this.events.emit("track:started", {
+        id,
+        bus: busName,
+        sceneId: track.sceneId
+      });
+
+      return track;
+
     } catch (error) {
-      this.#finalize(id, track, "start-error");
+      if (track) {
+        this.#finalize(id, track, "start-error");
+      } else {
+        if (voiceId) {
+          this.limiter.release(voiceId);
+        }
+
+        cleanupNodes();
+      }
+
       throw error;
     }
-
-    this.events.emit("track:started", {
-      id,
-      bus: busName,
-      sceneId: track.sceneId
-    });
-
-    return track;
   }
 
   cancelPending(id) {
@@ -322,16 +357,30 @@ export class TrackManager {
 
     if (!track) return false;
 
-    if (track.stopTimer) {
-      clearTimeout(track.stopTimer);
+    if (track.state === "stopping") {
+      return true;
     }
 
     track.state = "stopping";
+    track.stopReason = reason;
 
     const seconds = Math.max(
       0,
       Number(fade) || 0
     );
+
+    if (
+      seconds === 0 ||
+      this.context.state !== "running"
+    ) {
+      try {
+        track.source.stop();
+      } catch {}
+
+      this.#finalize(id, track, reason);
+
+      return true;
+    }
 
     ramp(
       track.gain.gain,
@@ -342,13 +391,9 @@ export class TrackManager {
 
     try {
       track.source.stop(
-        this.context.currentTime + seconds + 0.015
+        this.context.currentTime + seconds + 0.02
       );
     } catch {
-      this.#finalize(id, track, reason);
-    }
-
-    if (seconds === 0) {
       this.#finalize(id, track, reason);
     }
 
@@ -409,11 +454,25 @@ export class TrackManager {
     fade = 0.1,
     reason = "scene-stop"
   ) {
-    for (const track of this.tracks.values()) {
-      if (track.sceneId === sceneId) {
-        this.stop(track.id, fade, reason);
+    for (const [id, token] of this.pending) {
+      if (token.sceneId === sceneId) {
+        this.cancelPending(id);
       }
     }
+
+    const ids = [];
+
+    for (const track of this.tracks.values()) {
+      if (track.sceneId === sceneId) {
+        ids.push(track.id);
+      }
+    }
+
+    for (const id of ids) {
+      this.stop(id, fade, reason);
+    }
+
+    return ids.length;
   }
 
   get(id) {
@@ -442,5 +501,6 @@ export class TrackManager {
   dispose(reason = "dispose") {
     this.stopAll(0, reason);
     this.pending.clear();
+    this.limiter.clear?.();
   }
 }
