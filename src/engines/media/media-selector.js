@@ -1,355 +1,370 @@
 
-/*
- * Mehrdad Moshtaqi Website
- * Media Selector
- * Version: 1.0.0
- *
- * Selects a compatible source for the current environment and network profile.
- */
 
-const FORMAT_PREFERENCE = {
-  image: [
-    "avif",
-    "webp",
-    "jxl",
-    "jpg",
-    "jpeg",
-    "png",
-    "apng",
-    "svg",
-    "gif"
-  ],
-
-  audio: [
-    "opus",
-    "m4a",
-    "mp3",
-    "ogg",
-    "oga",
-    "aac",
-    "flac",
-    "wav"
-  ],
-
-  video: [
-    "webm",
-    "mp4",
-    "m4v",
-    "ogv",
-    "mov"
-  ],
-
-  stream: [
-    "m3u8",
-    "mpd"
-  ]
+const DEFAULT_CONTEXT = {
+  season: null,
+  dayNight: null,
+  theme: null,
+  locale: null,
+  device: null,
+  saveData: false,
+  effectiveType: null,
+  downlink: null,
+  targetWidth: null,
+  maxBitrate: null
 };
 
-const NETWORK_LIMITS = {
-  slow: 500000,
-  "2g": 500000,
-  "3g": 1500000,
-  "4g": Infinity,
-  fast: Infinity
-};
+const asNumber = (value, fallback = null) =>
+  Number.isFinite(value) ? value : fallback;
 
-function getExtension(src) {
-  const clean = String(src || "")
-    .split(/[?#]/, 1)[0];
+const normalizeText = (value) =>
+  typeof value === "string" ? value.trim().toLowerCase() : null;
 
-  const name = clean.slice(
-    clean.lastIndexOf("/") + 1
-  );
+const matchesConditions = (conditions, context) => {
+  if (!conditions || typeof conditions !== "object") {
+    return true;
+  }
 
-  const index = name.lastIndexOf(".");
+  for (const [key, expected] of Object.entries(conditions)) {
+    if (expected === undefined || expected === null || expected === "*") {
+      continue;
+    }
 
-  return index < 0
-    ? ""
-    : name.slice(index + 1).toLowerCase();
-}
-
-function conditionScore(conditions, context) {
-  let score = 0;
-
-  for (const [key, expected] of Object.entries(
-    conditions || {}
-  )) {
     const actual = context[key];
 
-    if (
-      actual === undefined ||
-      actual === null ||
-      actual === "unknown"
-    ) {
-      return -1;
+    if (actual === undefined || actual === null || actual === "unknown") {
+      return false;
     }
 
-    if (
-      String(actual).toLowerCase() !==
-      String(expected).toLowerCase()
-    ) {
-      return -1;
+    if (Array.isArray(expected)) {
+      if (!expected.includes(actual)) {
+        return false;
+      }
+    } else if (actual !== expected) {
+      return false;
     }
-
-    score += 10;
   }
 
-  return score;
-}
+  return true;
+};
+
+const conditionScore = (conditions) => {
+  if (!conditions || typeof conditions !== "object") {
+    return 0;
+  }
+
+  return Object.values(conditions).filter(
+    (value) =>
+      value !== undefined &&
+      value !== null &&
+      value !== "*"
+  ).length;
+};
+
+const getExtension = (src) => {
+  if (typeof src !== "string") {
+    return "";
+  }
+
+  const clean = src.split("?")[0].split("#")[0];
+  const match = clean.match(/\.([a-z0-9]+)$/i);
+
+  return match ? match[1].toLowerCase() : "";
+};
+
+const getSourceMime = (source) =>
+  normalizeText(source.mimeType) ||
+  normalizeText(source.type) ||
+  "";
+
+const getSourceType = (source, assetType) => {
+  const mime = getSourceMime(source);
+
+  if (mime.startsWith("image/")) return "image";
+  if (mime.startsWith("audio/")) return "audio";
+  if (mime.startsWith("video/")) return "video";
+
+  return assetType;
+};
+
+const getNetworkRank = (effectiveType) => {
+  const ranks = {
+    "slow-2g": 0,
+    "2g": 1,
+    "3g": 2,
+    "4g": 3
+  };
+
+  return ranks[normalizeText(effectiveType)] ?? 3;
+};
 
 export class MediaSelector {
-  constructor(options = {}) {
-    if (!options.registry) {
-      throw new TypeError(
-        "MediaSelector requires a MediaRegistry instance."
-      );
+  constructor({ registry, detector = null } = {}) {
+    if (!registry) {
+      throw new TypeError("MediaSelector requires a media registry.");
     }
 
-    if (!options.detector) {
-      throw new TypeError(
-        "MediaSelector requires a MediaDetector instance."
-      );
-    }
-
-    this.registry = options.registry;
-    this.detector = options.detector;
-
-    this.options = { ...options };
+    this.registry = registry;
+    this.detector = detector;
   }
 
-  getNetworkProfile(context) {
-    if (context.saveData) {
-      return "slow";
+  #canPlaySource(source, assetType) {
+    if (!this.detector) {
+      return true;
     }
 
-    const effectiveType = String(
-      context.effectiveType || ""
-    ).toLowerCase();
+    const type = getSourceType(source, assetType);
+
+    if (typeof this.detector.canPlaySource === "function") {
+      return this.detector.canPlaySource(source, type) !== false;
+    }
+
+    if (typeof this.detector.isSupported === "function") {
+      return this.detector.isSupported(source, type) !== false;
+    }
+
+    if (typeof this.detector.canPlay === "function") {
+      return this.detector.canPlay(source, type) !== false;
+    }
+
+    return true;
+  }
+
+  #selectVariant(asset, context) {
+    const matching = asset.variants
+      .filter((variant) =>
+        matchesConditions(variant.conditions, context)
+      )
+      .sort(
+        (a, b) =>
+          conditionScore(b.conditions) -
+          conditionScore(a.conditions)
+      );
+
+    return matching[0] || null;
+  }
+
+  #sourceScore(source, asset, context) {
+    let score = Number(source.priority || 0);
+
+    const extension = getExtension(source.src);
+    const networkRank = getNetworkRank(context.effectiveType);
+
+    const imageOrder = [
+      "avif",
+      "webp",
+      "jxl",
+      "jpg",
+      "jpeg",
+      "png",
+      "apng",
+      "gif",
+      "svg",
+      "bmp",
+      "ico",
+      "tif",
+      "tiff",
+      "heic",
+      "heif"
+    ];
+
+    const audioOrder = [
+      "opus",
+      "ogg",
+      "oga",
+      "m4a",
+      "mp3",
+      "aac",
+      "flac",
+      "wav",
+      "wave",
+      "aiff",
+      "mid",
+      "midi",
+      "amr",
+      "caf",
+      "3gp"
+    ];
+
+    const videoOrder = [
+      "webm",
+      "mp4",
+      "m4v",
+      "ogv",
+      "mov",
+      "mkv",
+      "avi",
+      "wmv",
+      "flv",
+      "mpg",
+      "mpeg",
+      "m2v",
+      "ts",
+      "m2ts",
+      "mts",
+      "3g2"
+    ];
+
+    const order =
+      asset.type === "image"
+        ? imageOrder
+        : asset.type === "audio"
+          ? audioOrder
+          : videoOrder;
+
+    const formatIndex = order.indexOf(extension);
+
+    if (formatIndex >= 0) {
+      score += Math.max(0, 40 - formatIndex * 2);
+    }
+
+    const targetWidth = asNumber(context.targetWidth);
 
     if (
-      NETWORK_LIMITS[effectiveType] !== undefined
+      asset.type === "image" &&
+      targetWidth &&
+      source.width
     ) {
-      return effectiveType;
+      if (source.width >= targetWidth) {
+        score += 20;
+        score -= Math.min(
+          20,
+          (source.width - targetWidth) / targetWidth * 10
+        );
+      } else {
+        score -= Math.min(
+          30,
+          (targetWidth - source.width) / targetWidth * 30
+        );
+      }
     }
 
-    if (Number.isFinite(context.downlink)) {
-      return context.downlink < 0.7
-        ? "slow"
-        : context.downlink < 1.5
-          ? "3g"
-          : context.downlink < 5
-            ? "4g"
-            : "fast";
+    const bitrate = asNumber(source.bitrate);
+
+    if (bitrate && context.maxBitrate) {
+      if (bitrate <= context.maxBitrate) {
+        score += 15;
+      } else {
+        score -= 30;
+      }
     }
 
-    return "4g";
-  }
-
-  getQualityPreference(context) {
     if (context.saveData) {
-      return "low";
-    }
-
-    return [
-      "low",
-      "balanced",
-      "high"
-    ].includes(context.quality)
-      ? context.quality
-      : "high";
-  }
-
-  getMatchingVariant(asset, context) {
-    const ranked = asset.variants
-      .map(variant => ({
-        variant,
-        score: conditionScore(
-          variant.conditions,
-          context
-        )
-      }))
-      .filter(item => item.score >= 0)
-      .sort((a, b) =>
-        b.score - a.score ||
-        b.variant.priority - a.variant.priority
-      );
-
-    return ranked[0]?.variant || null;
-  }
-
-  getSourceScore(source, assetType, context) {
-    const extension = getExtension(source.src);
-
-    const preference =
-      FORMAT_PREFERENCE[assetType] || [];
-
-    const extensionIndex =
-      preference.indexOf(extension);
-
-    const formatRank = extensionIndex < 0
-      ? -10
-      : preference.length - extensionIndex;
-
-    const declaredRank =
-      this.detector.getFormat(source).rank;
-
-    const networkProfile =
-      this.getNetworkProfile(context);
-
-    const quality =
-      this.getQualityPreference(context);
-
-    let score =
-      source.priority * 10 +
-      formatRank * 3 +
-      declaredRank / 10;
-
-    if (quality === "low") {
-      if (source.sizeBytes != null) {
-        score -= source.sizeBytes / 100000;
+      if (source.sizeBytes) {
+        score -= Math.min(35, source.sizeBytes / 100000);
       }
 
-      if (source.bitrate != null) {
-        score -= source.bitrate / 100;
+      if (bitrate) {
+        score -= Math.min(30, bitrate / 10000);
       }
 
       if (
-        [
-          "avif",
-          "webp",
-          "opus",
-          "webm"
-        ].includes(extension)
+        asset.type === "video" &&
+        extension !== "webm" &&
+        extension !== "mp4"
       ) {
-        score += 12;
+        score -= 10;
       }
-    } else if (quality === "high") {
-      if (source.quality === "high") {
-        score += 20;
+    } else if (networkRank <= 1) {
+      if (bitrate) {
+        score -= Math.min(40, bitrate / 5000);
       }
 
-      if (source.quality === "low") {
-        score -= 15;
+      if (source.sizeBytes) {
+        score -= Math.min(40, source.sizeBytes / 80000);
       }
     }
 
-    if (
-      networkProfile === "slow" ||
-      networkProfile === "2g"
-    ) {
-      if (source.sizeBytes != null) {
-        score -= source.sizeBytes / 50000;
-      }
-
-      if (source.bitrate != null) {
-        score -= source.bitrate / 50;
-      }
-    }
-
-    if (
-      assetType === "image" &&
-      Number.isFinite(context.targetWidth) &&
-      source.width
-    ) {
-      const width = Number(context.targetWidth);
-
-      if (source.width < width) {
-        score -= (width - source.width) / 20;
-      }
-
-      if (source.width > width * 2) {
-        score -= (source.width - width * 2) / 100;
-      }
-    }
-
-    if (
-      assetType === "video" &&
-      Number.isFinite(context.maxBitrate) &&
-      source.bitrate
-    ) {
-      if (source.bitrate > context.maxBitrate) {
-        score -= (
-          source.bitrate - context.maxBitrate
-        ) / 100;
-      }
+    if (Number.isFinite(source.quality)) {
+      score += Math.min(10, source.quality / 10);
     }
 
     return score;
   }
 
-  getCandidates(assetId, context = {}) {
-    const asset = this.registry.get(assetId);
-
-    if (!asset) return [];
-
-    const variant = this.getMatchingVariant(
-      asset,
-      context
-    );
-
-    if (!variant) return [];
-
-    return variant.sources
-      .map(source => ({
+  #selectSource(asset, variant, context) {
+    const candidates = variant.sources
+      .filter((source) =>
+        this.#canPlaySource(source, asset.type)
+      )
+      .map((source) => ({
         source,
-        supported:
-          this.detector.canPlaySource(source),
-
-        score: this.getSourceScore(
-          source,
-          asset.type,
-          context
-        )
+        score: this.#sourceScore(source, asset, context)
       }))
-      .filter(
-        item => item.supported !== false
-      )
-      .sort(
-        (a, b) => b.score - a.score
-      )
-      .map(item => ({
-        ...item.source,
+      .sort((a, b) => b.score - a.score);
 
-        assetId: asset.id,
-        slot: asset.slot,
-        variantId: variant.id,
-
-        support: item.supported === true
-          ? "supported"
-          : "unknown",
-
-        score: item.score
-      }));
+    return candidates[0]?.source || null;
   }
 
-  select(assetId, context = {}) {
-    const candidates = this.getCandidates(
-      assetId,
-      context
-    );
+  select(assetId, suppliedContext = {}) {
+    const asset = this.registry.getAsset(assetId);
 
-    return candidates[0] || null;
+    if (!asset) {
+      return null;
+    }
+
+    const context = {
+      ...DEFAULT_CONTEXT,
+      ...suppliedContext
+    };
+
+    const variant = this.#selectVariant(asset, context);
+
+    if (!variant) {
+      return null;
+    }
+
+    const source = this.#selectSource(asset, variant, context);
+
+    if (!source) {
+      return null;
+    }
+
+    return {
+      asset,
+      variant,
+      source,
+      type: asset.type
+    };
   }
 
-  selectBySlot(slot, context = {}) {
-    const assets = this.registry.getBySlot(slot);
+  selectBySlot(slotId, suppliedContext = {}) {
+    const slot = this.registry.getSlot(slotId);
+
+    if (!slot || !slot.enabled) {
+      return [];
+    }
+
+    const context = {
+      ...DEFAULT_CONTEXT,
+      ...suppliedContext
+    };
+
+    const placements = this.registry
+      .getPlacementsForSlot(slotId)
+      .filter((placement) =>
+        matchesConditions(placement.conditions, context)
+      );
 
     const results = [];
 
-    for (const asset of assets) {
-      const selected = this.select(
-        asset.id,
-        context
-      );
+    for (const placement of placements) {
+      const selected = this.select(placement.assetId, context);
 
-      if (selected) {
-        results.push(selected);
+      if (!selected) {
+        continue;
       }
+
+      results.push({
+        ...selected,
+        slot,
+        placement,
+        order: placement.order,
+        role: placement.role,
+        behavior: placement.behavior
+      });
     }
 
-    return results.sort(
-      (a, b) => b.score - a.score
-    );
+    return results.sort((a, b) => a.order - b.order);
   }
 }
 
@@ -357,4 +372,4 @@ export function createMediaSelector(options = {}) {
   return new MediaSelector(options);
 }
 
-export default createMediaSelector;
+export default MediaSelector;
