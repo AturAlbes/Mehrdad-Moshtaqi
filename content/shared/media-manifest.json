@@ -1,1 +1,209 @@
 
+
+{
+  "schemaVersion": 2,
+
+  "slots": [
+    {
+      "id": "home.hero",
+      "page": "home",
+      "region": "hero",
+      "accepts": ["*"],
+      "composition": "free",
+      "enabled": true
+    }
+  ],
+
+  "assets": [
+    {
+      "id": "home-hero-image",
+      "type": "image",
+      "category": "visual",
+      "description": "تصویر اصلی صفحه خانه",
+      "priority": 100,
+      "variants": [
+        {
+          "id": "default",
+          "conditions": {},
+          "sources": [
+            {
+              "id": "hero-avif",
+              "src": "/media/images/spring/day/hero.avif",
+              "mimeType": "image/avif",
+              "width": 1920,
+              "height": 1080,
+              "quality": 85,
+              "priority": 100
+            },
+            {
+              "id": "hero-webp",
+              "src": "/media/images/spring/day/hero.webp",
+              "mimeType": "image/webp",
+              "width": 1920,
+              "height": 1080,
+              "quality": 85,
+              "priority": 90
+            },
+            {
+              "id": "hero-jpeg",
+              "src": "/media/images/spring/day/hero.jpg",
+              "mimeType": "image/jpeg",
+              "width": 1920,
+              "height": 1080,
+              "quality": 85,
+              "priority": 80
+            }
+          ]
+        }
+      ]
+    },
+
+    {
+      "id": "home-hero-video",
+      "type": "video",
+      "category": "visual",
+      "description": "ویدیوی اصلی صفحه خانه",
+      "priority": 90,
+      "variants": [
+        {
+          "id": "default",
+          "conditions": {},
+          "sources": [
+            {
+              "id": "hero-video-webm",
+              "src": "/media/videos/spring/day/hero.webm",
+              "mimeType": "video/webm",
+              "priority": 100
+            },
+            {
+              "id": "hero-video-mp4",
+              "src": "/media/videos/spring/day/hero.mp4",
+              "mimeType": "video/mp4",
+              "priority": 90
+            }
+          ]
+        }
+      ]
+    },
+
+    {
+      "id": "home-hero-music",
+      "type": "audio",
+      "category": "music",
+      "description": "موسیقی صفحه خانه",
+      "priority": 80,
+      "variants": [
+        {
+          "id": "default",
+          "conditions": {},
+          "sources": [
+            {
+              "id": "hero-music-opus",
+              "src": "/media/music/spring/day/music.opus",
+              "mimeType": "audio/ogg; codecs=opus",
+              "bitrate": 128000,
+              "priority": 100
+            },
+            {
+              "id": "hero-music-mp3",
+              "src": "/media/music/spring/day/music.mp3",
+              "mimeType": "audio/mpeg",
+              "bitrate": 128000,
+              "priority": 90
+            }
+          ]
+        }
+      ]
+    },
+
+    {
+      "id": "home-hero-ambience",
+      "type": "audio",
+      "category": "ambience",
+      "description": "صدای محیط صفحه خانه",
+      "priority": 70,
+      "variants": [
+        {
+          "id": "default",
+          "conditions": {},
+          "sources": [
+            {
+              "id": "hero-ambience-ogg",
+              "src": "/media/sounds/spring/day/ambience.ogg",
+              "mimeType": "audio/ogg",
+              "priority": 100
+            },
+            {
+              "id": "hero-ambience-mp3",
+              "src": "/media/sounds/spring/day/ambience.mp3",
+              "mimeType": "audio/mpeg",
+              "priority": 90
+            }
+          ]
+        }
+      ]
+    }
+  ],
+
+  "placements": [
+    {
+      "id": "home-hero-image-placement",
+      "assetId": "home-hero-image",
+      "slotId": "home.hero",
+      "enabled": true,
+      "order": 1,
+      "role": "background",
+      "conditions": {},
+      "behavior": {
+        "mode": "overlay",
+        "preload": "eager"
+      }
+    },
+    {
+      "id": "home-hero-video-placement",
+      "assetId": "home-hero-video",
+      "slotId": "home.hero",
+      "enabled": true,
+      "order": 2,
+      "role": "foreground",
+      "conditions": {},
+      "behavior": {
+        "mode": "overlay",
+        "preload": "none",
+        "muted": true,
+        "loop": true,
+        "startPolicy": "user-activation"
+      }
+    },
+    {
+      "id": "home-hero-music-placement",
+      "assetId": "home-hero-music",
+      "slotId": "home.hero",
+      "enabled": true,
+      "order": 3,
+      "role": "soundtrack",
+      "conditions": {},
+      "behavior": {
+        "mode": "parallel",
+        "preload": "none",
+        "loop": true,
+        "startPolicy": "user-activation"
+      }
+    },
+    {
+      "id": "home-hero-ambience-placement",
+      "assetId": "home-hero-ambience",
+      "slotId": "home.hero",
+      "enabled": true,
+      "order": 4,
+      "role": "ambient",
+      "conditions": {},
+      "behavior": {
+        "mode": "parallel",
+        "preload": "none",
+        "loop": true,
+        "startPolicy": "user-activation"
+      }
+    }
+  ]
+}
