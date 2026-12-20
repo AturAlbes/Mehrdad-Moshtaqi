@@ -1,23 +1,29 @@
 
+
 /*
  * Mehrdad Moshtaqi Website
  * Media Format Detector
- * Version: 1.0.0
+ * Version: 1.1.0
  *
- * Detects media kind, file extension, MIME type and browser capability.
+ * Detects media formats and browser-native playback capability.
  * It does not download media files.
+ *
+ * Capability results:
+ * true  = browser support confirmed
+ * false = browser support rejected
+ * null  = capability could not be determined
  */
 
 const FORMAT_DEFINITIONS = {
   // Images
   avif: { kind: "image", mimeType: "image/avif", rank: 100 },
-  webp: { kind: "image", mimeType: "image/webp", rank: 90 },
-  jxl: { kind: "image", mimeType: "image/jxl", rank: 85 },
-  jpg: { kind: "image", mimeType: "image/jpeg", rank: 80 },
-  jpeg: { kind: "image", mimeType: "image/jpeg", rank: 80 },
-  png: { kind: "image", mimeType: "image/png", rank: 75 },
-  apng: { kind: "image", mimeType: "image/apng", rank: 74 },
-  gif: { kind: "image", mimeType: "image/gif", rank: 60 },
+  webp: { kind: "image", mimeType: "image/webp", rank: 95 },
+  jxl: { kind: "image", mimeType: "image/jxl", rank: 90 },
+  jpg: { kind: "image", mimeType: "image/jpeg", rank: 85 },
+  jpeg: { kind: "image", mimeType: "image/jpeg", rank: 85 },
+  png: { kind: "image", mimeType: "image/png", rank: 80 },
+  apng: { kind: "image", mimeType: "image/apng", rank: 75 },
+  gif: { kind: "image", mimeType: "image/gif", rank: 65 },
   svg: { kind: "image", mimeType: "image/svg+xml", rank: 70 },
   bmp: { kind: "image", mimeType: "image/bmp", rank: 40 },
   ico: { kind: "image", mimeType: "image/x-icon", rank: 40 },
@@ -27,17 +33,17 @@ const FORMAT_DEFINITIONS = {
   heif: { kind: "image", mimeType: "image/heif", rank: 35 },
 
   // Audio
-  opus: { kind: "audio", mimeType: 'audio/ogg; codecs="opus"', rank: 100 },
-  oga: { kind: "audio", mimeType: "audio/ogg", rank: 80 },
-  ogg: { kind: "audio", mimeType: "audio/ogg", rank: 80 },
-  mp3: { kind: "audio", mimeType: "audio/mpeg", rank: 85 },
-  mpga: { kind: "audio", mimeType: "audio/mpeg", rank: 85 },
-  m4a: { kind: "audio", mimeType: "audio/mp4", rank: 90 },
-  mp4a: { kind: "audio", mimeType: "audio/mp4", rank: 90 },
-  aac: { kind: "audio", mimeType: "audio/aac", rank: 75 },
+  opus: { kind: "audio", mimeType: "audio/ogg; codecs=opus", rank: 100 },
+  oga: { kind: "audio", mimeType: "audio/ogg", rank: 85 },
+  ogg: { kind: "audio", mimeType: "audio/ogg", rank: 85 },
+  mp3: { kind: "audio", mimeType: "audio/mpeg", rank: 90 },
+  mpga: { kind: "audio", mimeType: "audio/mpeg", rank: 90 },
+  m4a: { kind: "audio", mimeType: "audio/mp4", rank: 95 },
+  mp4a: { kind: "audio", mimeType: "audio/mp4", rank: 95 },
+  aac: { kind: "audio", mimeType: "audio/aac", rank: 80 },
   wav: { kind: "audio", mimeType: "audio/wav", rank: 65 },
   wave: { kind: "audio", mimeType: "audio/wav", rank: 65 },
-  flac: { kind: "audio", mimeType: "audio/flac", rank: 70 },
+  flac: { kind: "audio", mimeType: "audio/flac", rank: 75 },
   aif: { kind: "audio", mimeType: "audio/aiff", rank: 45 },
   aiff: { kind: "audio", mimeType: "audio/aiff", rank: 45 },
   mid: { kind: "audio", mimeType: "audio/midi", rank: 35 },
@@ -46,11 +52,11 @@ const FORMAT_DEFINITIONS = {
   caf: { kind: "audio", mimeType: "audio/x-caf", rank: 30 },
   "3gp": { kind: "audio", mimeType: "audio/3gpp", rank: 20 },
 
-  // Video and streaming containers
-  mp4: { kind: "video", mimeType: "video/mp4", rank: 90 },
-  m4v: { kind: "video", mimeType: "video/mp4", rank: 85 },
+  // Video
+  mp4: { kind: "video", mimeType: "video/mp4", rank: 95 },
+  m4v: { kind: "video", mimeType: "video/mp4", rank: 90 },
   webm: { kind: "video", mimeType: "video/webm", rank: 100 },
-  ogv: { kind: "video", mimeType: "video/ogg", rank: 65 },
+  ogv: { kind: "video", mimeType: "video/ogg", rank: 70 },
   mov: { kind: "video", mimeType: "video/quicktime", rank: 55 },
   qt: { kind: "video", mimeType: "video/quicktime", rank: 50 },
   mkv: { kind: "video", mimeType: "video/x-matroska", rank: 45 },
@@ -64,6 +70,8 @@ const FORMAT_DEFINITIONS = {
   m2ts: { kind: "video", mimeType: "video/mp2t", rank: 30 },
   mts: { kind: "video", mimeType: "video/mp2t", rank: 30 },
   "3g2": { kind: "video", mimeType: "video/3gpp2", rank: 20 },
+
+  // Streaming
   m3u8: {
     kind: "stream",
     mimeType: "application/vnd.apple.mpegurl",
@@ -83,16 +91,31 @@ const MIME_TO_KIND = {
   application: "stream"
 };
 
+const BASELINE_IMAGE_MIME_TYPES = new Set([
+  "image/jpeg",
+  "image/png",
+  "image/gif",
+  "image/svg+xml",
+  "image/bmp",
+  "image/x-icon"
+]);
+
 function cleanMimeType(value) {
   return String(value || "")
-    .split(";")[0]
     .trim()
     .toLowerCase();
 }
 
+function getMimeEssence(value) {
+  return cleanMimeType(value).split(";")[0].trim();
+}
+
 function getExtension(value) {
   const input = String(value || "").trim();
-  if (!input) return "";
+
+  if (!input) {
+    return "";
+  }
 
   let pathname = input;
 
@@ -116,12 +139,46 @@ function getExtension(value) {
     : "";
 }
 
+function normalizeKind(value) {
+  const kind = String(value || "").trim().toLowerCase();
+
+  if (kind === "application") {
+    return "stream";
+  }
+
+  return ["image", "audio", "video", "stream"].includes(kind)
+    ? kind
+    : null;
+}
+
+function buildCodecMimeType(mimeType, codecs) {
+  const mime = cleanMimeType(mimeType);
+
+  if (!mime) {
+    return "";
+  }
+
+  if (!codecs || /codecs\s*=/i.test(mime)) {
+    return mime;
+  }
+
+  return `${mime}; codecs="${String(codecs).trim()}"`;
+}
+
 export class MediaDetector {
   constructor(options = {}) {
     this.options = { ...options };
 
     this.audioElement = null;
     this.videoElement = null;
+
+    this.imageSupportOverrides = new Map(
+      Object.entries(options.imageSupport || {})
+        .map(([mime, supported]) => [
+          getMimeEssence(mime),
+          supported === true
+        ])
+    );
   }
 
   getFormat(source) {
@@ -130,49 +187,47 @@ export class MediaDetector {
       : (source || {});
 
     const extension = String(
-      value.extension ||
-      getExtension(value.src || value.url)
-    ).toLowerCase();
+      value.extension || getExtension(value.src || value.url)
+    ).trim().toLowerCase();
 
-    const mimeType = cleanMimeType(
+    const definition = FORMAT_DEFINITIONS[extension] || null;
+
+    const suppliedMime = cleanMimeType(
       value.mimeType || value.mime || ""
     );
 
-    const definition =
-      FORMAT_DEFINITIONS[extension] || null;
+    const mimeType = suppliedMime || definition?.mimeType || null;
 
-    let kind =
+    const mimeKind = mimeType
+      ? MIME_TO_KIND[getMimeEssence(mimeType).split("/")[0]]
+      : null;
+
+    const kind = normalizeKind(
       value.kind ||
       value.mediaType ||
       value.type ||
-      definition?.kind ||
-      null;
-
-    if (mimeType) {
-      const prefix = mimeType.split("/")[0];
-      kind = MIME_TO_KIND[prefix] || kind;
-    }
+      mimeKind ||
+      definition?.kind
+    );
 
     return {
       extension,
-      mimeType: mimeType || definition?.mimeType || null,
-      kind: kind || null,
+      mimeType,
+      kind,
       rank: definition?.rank ?? 0,
-      known: Boolean(definition || mimeType)
+      known: Boolean(definition || mimeType),
+      codecs: String(value.codecs || "").trim() || null
     };
   }
 
   detect(source) {
     const format = this.getFormat(source);
 
-    const value = typeof source === "string"
-      ? { src: source }
-      : (source || {});
-
     const supported = this.canPlaySource({
-      ...value,
+      ...(typeof source === "string" ? { src: source } : source),
       type: format.kind,
-      mimeType: value.mimeType || format.mimeType
+      mimeType: format.mimeType,
+      codecs: format.codecs
     });
 
     return {
@@ -181,10 +236,12 @@ export class MediaDetector {
     };
   }
 
-  getSupportedFormats(kind) {
+  getSupportedFormats(kind = null) {
+    const normalizedKind = normalizeKind(kind);
+
     return Object.entries(FORMAT_DEFINITIONS)
       .filter(([, item]) =>
-        !kind || item.kind === kind
+        !normalizedKind || item.kind === normalizedKind
       )
       .map(([extension, item]) => ({
         extension,
@@ -198,12 +255,18 @@ export class MediaDetector {
     }
 
     if (kind === "audio") {
-      this.audioElement ||= document.createElement("audio");
+      if (!this.audioElement) {
+        this.audioElement = document.createElement("audio");
+      }
+
       return this.audioElement;
     }
 
     if (kind === "video") {
-      this.videoElement ||= document.createElement("video");
+      if (!this.videoElement) {
+        this.videoElement = document.createElement("video");
+      }
+
       return this.videoElement;
     }
 
@@ -211,121 +274,170 @@ export class MediaDetector {
   }
 
   canPlaySource(source) {
-    const format = this.getFormat(source);
+    const value = typeof source === "string"
+      ? { src: source }
+      : (source || {});
 
-    const kind =
-      source?.type ||
-      source?.kind ||
-      format.kind;
+    const format = this.getFormat(value);
 
-    if (!kind) return null;
+    const kind = normalizeKind(
+      value.type ||
+      value.kind ||
+      value.mediaType ||
+      format.kind
+    );
+
+    if (!kind) {
+      return null;
+    }
 
     if (kind === "image") {
       return this.canDisplayImage(format.mimeType);
     }
 
     if (kind === "audio" || kind === "video") {
-      const element = this.getMediaElement(kind);
-
-      if (
-        !element ||
-        typeof element.canPlayType !== "function"
-      ) {
-        return null;
-      }
-
-      const mimeType =
-        source?.mimeType ||
-        format.mimeType;
-
-      if (!mimeType) return null;
-
-      const codecs = source?.codecs;
-
-      const fullType =
-        codecs && !String(mimeType).includes("codecs=")
-          ? `${mimeType}; codecs="${codecs}"`
-          : mimeType;
-
-      const result = element.canPlayType(fullType);
-
-      return result === "probably" ||
-        result === "maybe";
+      return this.#canPlayNativeMedia(
+        kind,
+        format.mimeType,
+        format.codecs
+      );
     }
 
     if (kind === "stream") {
-      const element = this.getMediaElement("video");
-
-      if (
-        !element ||
-        typeof element.canPlayType !== "function"
-      ) {
-        return null;
-      }
-
-      return element.canPlayType(
-        source?.mimeType || format.mimeType || ""
-      ) !== "";
-    }
-
-    return null;
-  }
-
-  canDisplayImage(mimeType) {
-    if (!mimeType) return null;
-
-    const type = cleanMimeType(mimeType);
-
-    const baselineFormats = [
-      "image/jpeg",
-      "image/png",
-      "image/gif",
-      "image/svg+xml",
-      "image/bmp",
-      "image/x-icon"
-    ];
-
-    if (baselineFormats.includes(type)) {
-      return true;
-    }
-
-    if (
-      typeof CSS !== "undefined" &&
-      typeof CSS.supports === "function"
-    ) {
-      return CSS.supports(
-        "background-image",
-        `url("data:${type},")`
+      return this.#canPlayNativeStream(
+        format.mimeType,
+        format.codecs
       );
     }
 
     return null;
   }
 
+  #canPlayNativeMedia(kind, mimeType, codecs) {
+    const element = this.getMediaElement(kind);
+
+    if (
+      !element ||
+      typeof element.canPlayType !== "function"
+    ) {
+      return null;
+    }
+
+    if (!mimeType) {
+      return null;
+    }
+
+    const fullType = buildCodecMimeType(mimeType, codecs);
+
+    if (!fullType) {
+      return null;
+    }
+
+    const result = element.canPlayType(fullType);
+
+    if (result === "probably" || result === "maybe") {
+      return true;
+    }
+
+    return false;
+  }
+
+  #canPlayNativeStream(mimeType, codecs) {
+    const element = this.getMediaElement("video");
+
+    if (
+      !element ||
+      typeof element.canPlayType !== "function"
+    ) {
+      return null;
+    }
+
+    if (!mimeType) {
+      return null;
+    }
+
+    const essence = getMimeEssence(mimeType);
+
+    const isHls = essence === "application/vnd.apple.mpegurl" ||
+      essence === "application/x-mpegurl";
+
+    const isDash = essence === "application/dash+xml";
+
+    if (!isHls && !isDash) {
+      return false;
+    }
+
+    const fullType = buildCodecMimeType(mimeType, codecs);
+    const result = element.canPlayType(fullType);
+
+    return result === "probably" || result === "maybe";
+  }
+
+  canDisplayImage(mimeType) {
+    const essence = getMimeEssence(mimeType);
+
+    if (!essence) {
+      return null;
+    }
+
+    if (this.imageSupportOverrides.has(essence)) {
+      return this.imageSupportOverrides.get(essence);
+    }
+
+    if (BASELINE_IMAGE_MIME_TYPES.has(essence)) {
+      return true;
+    }
+
+    /*
+     * CSS.supports() only validates CSS syntax; it does not prove
+     * that the browser can decode an image format. Therefore modern
+     * image formats remain unknown until a real decoder probe is added.
+     */
+    return null;
+  }
+
+  setImageSupport(mimeType, supported) {
+    const essence = getMimeEssence(mimeType);
+
+    if (!essence.startsWith("image/")) {
+      throw new TypeError("A valid image MIME type is required.");
+    }
+
+    if (typeof supported !== "boolean") {
+      throw new TypeError("Image support must be a boolean.");
+    }
+
+    this.imageSupportOverrides.set(essence, supported);
+
+    return this;
+  }
+
   getCapabilities() {
     const formats = this.getSupportedFormats();
 
     return {
-      image: formats.filter(
-        item => item.kind === "image"
-      ),
-      audio: formats.filter(
-        item => item.kind === "audio"
-      ),
-      video: formats.filter(
-        item => item.kind === "video"
-      ),
-      streaming: formats.filter(
-        item => item.kind === "stream"
-      ),
+      image: formats.filter(item => item.kind === "image"),
+      audio: formats.filter(item => item.kind === "audio"),
+      video: formats.filter(item => item.kind === "video"),
+      streaming: formats.filter(item => item.kind === "stream"),
+
       browserChecksAvailable:
-        typeof document !== "undefined"
+        typeof document !== "undefined",
+
+      nativeHls: this.#canPlayNativeStream(
+        "application/vnd.apple.mpegurl"
+      ),
+
+      nativeDash: this.#canPlayNativeStream(
+        "application/dash+xml"
+      )
     };
   }
 
   destroy() {
     this.audioElement = null;
     this.videoElement = null;
+    this.imageSupportOverrides.clear();
   }
 }
 
