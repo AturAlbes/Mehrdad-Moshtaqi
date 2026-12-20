@@ -1,12 +1,39 @@
 
 
-const SUPPORTED_SCHEMA_VERSIONS = new Set([1, 2]);
+/*
+ * Mehrdad Moshtaqi Website
+ * Media Registry
+ * Version: 1.2.0
+ *
+ * Validates and stores media assets, reusable slots and placements.
+ * A slot is media-type agnostic unless its `accepts` list is restricted.
+ * Loading is atomic: invalid manifests never replace the active registry.
+ */
 
-const MEDIA_TYPES = new Set([
-  "image",
-  "audio",
-  "video",
-  "stream"
+const SUPPORTED_SCHEMA_VERSIONS = new Set([1, 2]);
+const MEDIA_TYPES = new Set(["image", "audio", "video", "stream"]);
+
+const BEHAVIOR_MODES = new Set([
+  "overlay",
+  "parallel",
+  "sequence",
+  "replace",
+  "independent"
+]);
+
+const PRELOAD_POLICIES = new Set([
+  "none",
+  "metadata",
+  "auto",
+  "eager"
+]);
+
+const START_POLICIES = new Set([
+  "manual",
+  "user-activation",
+  "visible",
+  "immediate",
+  "scheduled"
 ]);
 
 const isObject = (value) =>
@@ -14,83 +41,295 @@ const isObject = (value) =>
   typeof value === "object" &&
   !Array.isArray(value);
 
-const asArray = (value) =>
-  Array.isArray(value) ? value : [];
+const asArray = (value, label) => {
+  if (value === undefined) return [];
+
+  if (!Array.isArray(value)) {
+    throw new TypeError(`${label} must be an array.`);
+  }
+
+  return value;
+};
 
 const cleanString = (value) =>
   typeof value === "string" ? value.trim() : "";
 
-const normalizeConditions = (conditions) =>
-  isObject(conditions) ? { ...conditions } : {};
+const finiteOrNull = (value) =>
+  Number.isFinite(value) ? value : null;
 
-const normalizeSource = (source, index = 0) => {
-  if (!isObject(source)) {
-    throw new TypeError("Media source must be an object.");
+const normalizeConditions = (conditions, label) => {
+  if (conditions === undefined || conditions === null) {
+    return {};
   }
 
-  const src = cleanString(source.src);
+  if (!isObject(conditions)) {
+    throw new TypeError(
+      `${label} conditions must be an object.`
+    );
+  }
 
+  return { ...conditions };
+};
+
+const getMimeKind = (mimeType) => {
+  const mime = cleanString(mimeType)
+    .toLowerCase()
+    .split(";")[0]
+    .trim();
+
+  if (mime.startsWith("image/")) return "image";
+  if (mime.startsWith("audio/")) return "audio";
+  if (mime.startsWith("video/")) return "video";
+
+  if (
+    [
+      "application/vnd.apple.mpegurl",
+      "application/x-mpegurl",
+      "application/dash+xml"
+    ].includes(mime)
+  ) {
+    return "stream";
+  }
+
+  return null;
+};
+
+const validateSourceUrl = (src, label) => {
   if (!src) {
-    throw new TypeError("Media source requires a src value.");
+    throw new TypeError(
+      `${label} requires a source URL.`
+    );
+  }
+
+  if (/[\u0000-\u001F\u007F]/.test(src)) {
+    throw new TypeError(
+      `${label} source URL contains invalid characters.`
+    );
+  }
+
+  if (/^(javascript|vbscript|file|data):/i.test(src)) {
+    throw new TypeError(
+      `${label} uses a disallowed URL protocol.`
+    );
+  }
+
+  if (src.startsWith("\\\\")) {
+    throw new TypeError(
+      `${label} contains an invalid network path.`
+    );
+  }
+
+  return src;
+};
+
+const normalizeSource = (
+  source,
+  index,
+  assetType,
+  assetId
+) => {
+  if (!isObject(source)) {
+    throw new TypeError(
+      `Source ${index + 1} of asset "${assetId}" must be an object.`
+    );
+  }
+
+  const src = validateSourceUrl(
+    cleanString(source.src),
+    `Source ${index + 1} of asset "${assetId}"`
+  );
+
+  const mimeType = cleanString(
+    source.mimeType || source.mime
+  ).toLowerCase();
+
+  const declaredType =
+    cleanString(source.type).toLowerCase() ||
+    assetType;
+
+  if (!MEDIA_TYPES.has(declaredType)) {
+    throw new TypeError(
+      `Source "${src}" has an unsupported media type.`
+    );
+  }
+
+  if (declaredType !== assetType) {
+    throw new TypeError(
+      `Source "${src}" type "${declaredType}" does not match asset "${assetId}" type "${assetType}".`
+    );
+  }
+
+  const mimeKind = getMimeKind(mimeType);
+
+  if (mimeKind && mimeKind !== assetType) {
+    throw new TypeError(
+      `Source "${src}" MIME type does not match asset "${assetId}" type "${assetType}".`
+    );
+  }
+
+  const width = finiteOrNull(source.width);
+  const height = finiteOrNull(source.height);
+  const bitrate = finiteOrNull(source.bitrate);
+  const sizeBytes = finiteOrNull(source.sizeBytes);
+  const quality = finiteOrNull(source.quality);
+  const priority = finiteOrNull(source.priority) ?? 0;
+
+  for (const [field, value] of Object.entries({
+    width,
+    height,
+    bitrate,
+    sizeBytes,
+    quality
+  })) {
+    if (value !== null && value < 0) {
+      throw new RangeError(
+        `Source "${src}" has a negative ${field}.`
+      );
+    }
   }
 
   return {
     id: cleanString(source.id) || `source-${index + 1}`,
     src,
-    type: cleanString(source.type).toLowerCase(),
-    mimeType: cleanString(source.mimeType).toLowerCase(),
-    codecs: cleanString(source.codecs),
-    width: Number.isFinite(source.width) ? source.width : null,
-    height: Number.isFinite(source.height) ? source.height : null,
-    bitrate: Number.isFinite(source.bitrate) ? source.bitrate : null,
-    sizeBytes: Number.isFinite(source.sizeBytes)
-      ? source.sizeBytes
-      : null,
-    quality: Number.isFinite(source.quality) ? source.quality : null,
-    priority: Number.isFinite(source.priority) ? source.priority : 0,
+    type: declaredType,
+    mimeType: mimeType || null,
+    codecs: cleanString(source.codecs) || null,
+    width,
+    height,
+    bitrate,
+    sizeBytes,
+    quality,
+    priority,
     role: cleanString(source.role) || null,
     media: cleanString(source.media) || null
   };
 };
 
-const normalizeVariant = (variant, index = 0) => {
+const normalizeVariant = (
+  variant,
+  index,
+  assetType,
+  assetId
+) => {
   if (!isObject(variant)) {
-    throw new TypeError("Media variant must be an object.");
+    throw new TypeError(
+      `Variant ${index + 1} of asset "${assetId}" must be an object.`
+    );
   }
 
-  const sources = asArray(variant.sources).map(normalizeSource);
+  const id =
+    cleanString(variant.id) ||
+    `variant-${index + 1}`;
 
-  if (sources.length === 0) {
-    throw new TypeError("Every media variant requires at least one source.");
+  const rawSources = asArray(
+    variant.sources,
+    `Sources in variant "${id}"`
+  );
+
+  if (rawSources.length === 0) {
+    throw new TypeError(
+      `Variant "${id}" of asset "${assetId}" requires at least one source.`
+    );
   }
+
+  const sourceIds = new Set();
+
+  const sources = rawSources.map(
+    (rawSource, sourceIndex) => {
+      const normalized = normalizeSource(
+        rawSource,
+        sourceIndex,
+        assetType,
+        assetId
+      );
+
+      if (sourceIds.has(normalized.id)) {
+        throw new Error(
+          `Duplicate source id "${normalized.id}" in variant "${id}" of asset "${assetId}".`
+        );
+      }
+
+      sourceIds.add(normalized.id);
+
+      return normalized;
+    }
+  );
 
   return {
-    id: cleanString(variant.id) || `variant-${index + 1}`,
-    conditions: normalizeConditions(variant.conditions),
+    id,
+    conditions: normalizeConditions(
+      variant.conditions,
+      `Variant "${id}"`
+    ),
     sources
   };
 };
 
 const normalizeAsset = (asset) => {
   if (!isObject(asset)) {
-    throw new TypeError("Media asset must be an object.");
+    throw new TypeError(
+      "Media asset must be an object."
+    );
   }
 
   const id = cleanString(asset.id);
   const type = cleanString(asset.type).toLowerCase();
 
   if (!id) {
-    throw new TypeError("Media asset requires an id.");
+    throw new TypeError(
+      "Media asset requires an id."
+    );
   }
 
   if (!MEDIA_TYPES.has(type)) {
-    throw new TypeError(`Unsupported media type: ${type || "empty"}`);
+    throw new TypeError(
+      `Unsupported media type for asset "${id}": ${type || "empty"}`
+    );
   }
 
-  const variants = asArray(asset.variants).map(normalizeVariant);
+  const rawVariants = asArray(
+    asset.variants,
+    `Variants of asset "${id}"`
+  );
 
-  if (variants.length === 0) {
-    throw new TypeError(`Asset "${id}" requires at least one variant.`);
+  if (rawVariants.length === 0) {
+    throw new TypeError(
+      `Asset "${id}" requires at least one variant.`
+    );
+  }
+
+  const variantIds = new Set();
+
+  const variants = rawVariants.map(
+    (rawVariant, index) => {
+      const variant = normalizeVariant(
+        rawVariant,
+        index,
+        type,
+        id
+      );
+
+      if (variantIds.has(variant.id)) {
+        throw new Error(
+          `Duplicate variant id "${variant.id}" in asset "${id}".`
+        );
+      }
+
+      variantIds.add(variant.id);
+
+      return variant;
+    }
+  );
+
+  const tags = asArray(
+    asset.tags,
+    `Tags of asset "${id}"`
+  );
+
+  if (tags.some((tag) => typeof tag !== "string")) {
+    throw new TypeError(
+      `Tags of asset "${id}" must contain only strings.`
+    );
   }
 
   return {
@@ -98,47 +337,96 @@ const normalizeAsset = (asset) => {
     type,
     category: cleanString(asset.category) || null,
     description: cleanString(asset.description),
-    priority: Number.isFinite(asset.priority) ? asset.priority : 0,
-    tags: asArray(asset.tags).filter(
-      (tag) => typeof tag === "string"
-    ),
-    metadata: isObject(asset.metadata) ? { ...asset.metadata } : {},
+    priority: finiteOrNull(asset.priority) ?? 0,
+    tags: tags.map((tag) => tag.trim()).filter(Boolean),
+    metadata: isObject(asset.metadata)
+      ? { ...asset.metadata }
+      : {},
     variants
   };
 };
 
 const normalizeSlot = (slot) => {
   if (!isObject(slot)) {
-    throw new TypeError("Media slot must be an object.");
+    throw new TypeError(
+      "Media slot must be an object."
+    );
   }
 
   const id = cleanString(slot.id);
 
   if (!id) {
-    throw new TypeError("Media slot requires an id.");
+    throw new TypeError(
+      "Media slot requires an id."
+    );
   }
 
-  const accepts = asArray(slot.accepts);
+  const rawAccepts =
+    slot.accepts === undefined
+      ? ["*"]
+      : asArray(
+          slot.accepts,
+          `accepts of slot "${id}"`
+        );
+
+  const accepts = rawAccepts.map(
+    (type) => cleanString(type).toLowerCase()
+  );
+
+  if (accepts.length === 0) {
+    accepts.push("*");
+  }
+
+  if (
+    accepts.some(
+      (type) => type !== "*" && !MEDIA_TYPES.has(type)
+    )
+  ) {
+    throw new TypeError(
+      `Slot "${id}" contains an unsupported accepted media type.`
+    );
+  }
+
+  if (accepts.includes("*") && accepts.length > 1) {
+    throw new TypeError(
+      `Slot "${id}" cannot combine "*" with specific media types.`
+    );
+  }
+
+  const composition =
+    cleanString(slot.composition) || "free";
+
+  if (
+    !new Set([
+      "free",
+      "stack",
+      "sequence",
+      "single"
+    ]).has(composition)
+  ) {
+    throw new TypeError(
+      `Slot "${id}" has an unsupported composition value.`
+    );
+  }
 
   return {
     id,
     page: cleanString(slot.page) || null,
     region: cleanString(slot.region) || null,
-
-    // "*" means that the slot accepts every supported media type.
-    accepts: accepts.length > 0
-      ? accepts.map((type) => cleanString(type).toLowerCase())
-      : ["*"],
-
-    composition: cleanString(slot.composition) || "free",
+    accepts,
+    composition,
     enabled: slot.enabled !== false,
-    settings: isObject(slot.settings) ? { ...slot.settings } : {}
+    settings: isObject(slot.settings)
+      ? { ...slot.settings }
+      : {}
   };
 };
 
 const normalizePlacement = (placement) => {
   if (!isObject(placement)) {
-    throw new TypeError("Media placement must be an object.");
+    throw new TypeError(
+      "Media placement must be an object."
+    );
   }
 
   const id = cleanString(placement.id);
@@ -151,31 +439,84 @@ const normalizePlacement = (placement) => {
     );
   }
 
-  const behavior = isObject(placement.behavior)
-    ? placement.behavior
-    : {};
+  const rawBehavior =
+    placement.behavior === undefined
+      ? {}
+      : placement.behavior;
+
+  if (!isObject(rawBehavior)) {
+    throw new TypeError(
+      `Behavior of placement "${id}" must be an object.`
+    );
+  }
+
+  const mode =
+    cleanString(rawBehavior.mode) || "overlay";
+
+  const preload =
+    cleanString(rawBehavior.preload) || "none";
+
+  const startPolicy =
+    cleanString(rawBehavior.startPolicy) || "manual";
+
+  if (!BEHAVIOR_MODES.has(mode)) {
+    throw new TypeError(
+      `Placement "${id}" has an unsupported behavior mode.`
+    );
+  }
+
+  if (!PRELOAD_POLICIES.has(preload)) {
+    throw new TypeError(
+      `Placement "${id}" has an unsupported preload policy.`
+    );
+  }
+
+  if (!START_POLICIES.has(startPolicy)) {
+    throw new TypeError(
+      `Placement "${id}" has an unsupported start policy.`
+    );
+  }
 
   return {
     id,
     assetId,
     slotId,
     enabled: placement.enabled !== false,
-    order: Number.isFinite(placement.order) ? placement.order : 0,
+    order: finiteOrNull(placement.order) ?? 0,
     role: cleanString(placement.role) || "content",
-    conditions: normalizeConditions(placement.conditions),
+    conditions: normalizeConditions(
+      placement.conditions,
+      `Placement "${id}"`
+    ),
 
     behavior: {
-      mode: cleanString(behavior.mode) || "overlay",
-      preload: cleanString(behavior.preload) || "none",
-      startPolicy: cleanString(behavior.startPolicy) || "manual",
-      loop: behavior.loop === true,
-      muted: behavior.muted === true,
-      autoplay: behavior.autoplay === true,
-      settings: isObject(behavior.settings)
-        ? { ...behavior.settings }
+      mode,
+      preload,
+      startPolicy,
+      loop: rawBehavior.loop === true,
+      muted: rawBehavior.muted === true,
+      autoplay: rawBehavior.autoplay === true,
+      settings: isObject(rawBehavior.settings)
+        ? { ...rawBehavior.settings }
         : {}
     }
   };
+};
+
+const createEmptyMaps = () => ({
+  assets: new Map(),
+  slots: new Map(),
+  placements: new Map()
+});
+
+const assertUnique = (map, item, kind) => {
+  if (map.has(item.id)) {
+    throw new Error(
+      `Duplicate media ${kind} id: ${item.id}`
+    );
+  }
+
+  map.set(item.id, item);
 };
 
 export class MediaRegistry {
@@ -192,10 +533,15 @@ export class MediaRegistry {
 
   load(manifest) {
     if (!isObject(manifest)) {
-      throw new TypeError("Media manifest must be an object.");
+      throw new TypeError(
+        "Media manifest must be an object."
+      );
     }
 
-    const version = Number(manifest.schemaVersion || 1);
+    const version =
+      manifest.schemaVersion === undefined
+        ? 1
+        : Number(manifest.schemaVersion);
 
     if (!SUPPORTED_SCHEMA_VERSIONS.has(version)) {
       throw new Error(
@@ -203,110 +549,108 @@ export class MediaRegistry {
       );
     }
 
-    this.assets.clear();
-    this.slots.clear();
-    this.placements.clear();
+    const next = createEmptyMaps();
 
-    if (version === 1) {
-      this.#loadLegacyManifest(manifest);
-      return this;
-    }
-
-    for (const rawSlot of asArray(manifest.slots)) {
-      const slot = normalizeSlot(rawSlot);
-
-      if (this.slots.has(slot.id)) {
-        throw new Error(`Duplicate media slot id: ${slot.id}`);
+    if (version === 2) {
+      for (const rawSlot of asArray(
+        manifest.slots,
+        "Manifest slots"
+      )) {
+        assertUnique(
+          next.slots,
+          normalizeSlot(rawSlot),
+          "slot"
+        );
       }
 
-      this.slots.set(slot.id, slot);
-    }
-
-    for (const rawAsset of asArray(manifest.assets)) {
-      const asset = normalizeAsset(rawAsset);
-
-      if (this.assets.has(asset.id)) {
-        throw new Error(`Duplicate media asset id: ${asset.id}`);
+      for (const rawAsset of asArray(
+        manifest.assets,
+        "Manifest assets"
+      )) {
+        assertUnique(
+          next.assets,
+          normalizeAsset(rawAsset),
+          "asset"
+        );
       }
 
-      this.assets.set(asset.id, asset);
-    }
-
-    for (const rawPlacement of asArray(manifest.placements)) {
-      const placement = normalizePlacement(rawPlacement);
-
-      if (this.placements.has(placement.id)) {
-        throw new Error(`Duplicate placement id: ${placement.id}`);
+      for (const rawPlacement of asArray(
+        manifest.placements,
+        "Manifest placements"
+      )) {
+        assertUnique(
+          next.placements,
+          normalizePlacement(rawPlacement),
+          "placement"
+        );
       }
+    } else {
+      for (const rawAsset of asArray(
+        manifest.assets,
+        "Legacy manifest assets"
+      )) {
+        const asset = normalizeAsset(rawAsset);
 
-      this.placements.set(placement.id, placement);
+        assertUnique(next.assets, asset, "asset");
+
+        const legacySlotId = cleanString(rawAsset.slot);
+
+        if (!legacySlotId) {
+          continue;
+        }
+
+        if (!next.slots.has(legacySlotId)) {
+          next.slots.set(
+            legacySlotId,
+            normalizeSlot({
+              id: legacySlotId,
+              accepts: ["*"]
+            })
+          );
+        }
+
+        const placementId =
+          `${asset.id}--legacy-placement`;
+
+        assertUnique(
+          next.placements,
+          normalizePlacement({
+            id: placementId,
+            assetId: asset.id,
+            slotId: legacySlotId,
+            order: asset.priority
+          }),
+          "placement"
+        );
+      }
     }
 
-    this.#validateReferences();
+    this.#validateReferences(next);
+
+    // Commit only after every item and reference has passed validation.
+    this.assets = next.assets;
+    this.slots = next.slots;
+    this.placements = next.placements;
 
     return this;
   }
 
-  #loadLegacyManifest(manifest) {
-    for (const rawAsset of asArray(manifest.assets)) {
-      const asset = normalizeAsset(rawAsset);
+  #validateReferences(maps = this) {
+    for (const placement of maps.placements.values()) {
+      const asset = maps.assets.get(placement.assetId);
+      const slot = maps.slots.get(placement.slotId);
 
-      if (this.assets.has(asset.id)) {
-        throw new Error(`Duplicate media asset id: ${asset.id}`);
-      }
-
-      this.assets.set(asset.id, asset);
-
-      const legacySlotId = cleanString(rawAsset.slot);
-
-      if (!legacySlotId) {
-        continue;
-      }
-
-      if (!this.slots.has(legacySlotId)) {
-        this.slots.set(
-          legacySlotId,
-          normalizeSlot({
-            id: legacySlotId,
-            accepts: ["*"]
-          })
-        );
-      }
-
-      const placementId = `${asset.id}--legacy-placement`;
-
-      this.placements.set(
-        placementId,
-        normalizePlacement({
-          id: placementId,
-          assetId: asset.id,
-          slotId: legacySlotId,
-          enabled: true,
-          order: asset.priority,
-          role: "content"
-        })
-      );
-    }
-
-    this.#validateReferences();
-  }
-
-  #validateReferences() {
-    for (const placement of this.placements.values()) {
-      if (!this.assets.has(placement.assetId)) {
+      if (!asset) {
         throw new Error(
           `Placement "${placement.id}" references missing asset "${placement.assetId}".`
         );
       }
 
-      if (!this.slots.has(placement.slotId)) {
+      if (!slot) {
         throw new Error(
           `Placement "${placement.id}" references missing slot "${placement.slotId}".`
         );
       }
-
-      const asset = this.assets.get(placement.assetId);
-      const slot = this.slots.get(placement.slotId);
 
       if (
         !slot.accepts.includes("*") &&
@@ -358,7 +702,11 @@ export class MediaRegistry {
           placement.enabled &&
           this.assets.has(placement.assetId)
       )
-      .sort((a, b) => a.order - b.order);
+      .sort(
+        (a, b) =>
+          a.order - b.order ||
+          a.id.localeCompare(b.id)
+      );
   }
 
   getAssetsForSlot(slotId) {
@@ -374,10 +722,13 @@ export class MediaRegistry {
     const asset = normalizeAsset(rawAsset);
 
     if (this.assets.has(asset.id)) {
-      throw new Error(`Asset already exists: ${asset.id}`);
+      throw new Error(
+        `Asset already exists: ${asset.id}`
+      );
     }
 
     this.assets.set(asset.id, asset);
+
     return asset;
   }
 
@@ -385,10 +736,13 @@ export class MediaRegistry {
     const slot = normalizeSlot(rawSlot);
 
     if (this.slots.has(slot.id)) {
-      throw new Error(`Slot already exists: ${slot.id}`);
+      throw new Error(
+        `Slot already exists: ${slot.id}`
+      );
     }
 
     this.slots.set(slot.id, slot);
+
     return slot;
   }
 
@@ -396,7 +750,9 @@ export class MediaRegistry {
     const placement = normalizePlacement(rawPlacement);
 
     if (this.placements.has(placement.id)) {
-      throw new Error(`Placement already exists: ${placement.id}`);
+      throw new Error(
+        `Placement already exists: ${placement.id}`
+      );
     }
 
     const asset = this.getAsset(placement.assetId);
@@ -418,6 +774,7 @@ export class MediaRegistry {
     }
 
     this.placements.set(placement.id, placement);
+
     return placement;
   }
 
