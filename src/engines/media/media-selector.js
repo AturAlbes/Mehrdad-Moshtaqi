@@ -1,5 +1,14 @@
 
 
+/*
+ * Mehrdad Moshtaqi Website
+ * Media Selector
+ * Version: 1.1.0
+ *
+ * Selects compatible media variants and sources.
+ * Supports multiple placements in a single slot.
+ */
+
 const DEFAULT_CONTEXT = {
   season: null,
   dayNight: null,
@@ -17,7 +26,9 @@ const asNumber = (value, fallback = null) =>
   Number.isFinite(value) ? value : fallback;
 
 const normalizeText = (value) =>
-  typeof value === "string" ? value.trim().toLowerCase() : null;
+  typeof value === "string"
+    ? value.trim().toLowerCase()
+    : null;
 
 const matchesConditions = (conditions, context) => {
   if (!conditions || typeof conditions !== "object") {
@@ -25,13 +36,21 @@ const matchesConditions = (conditions, context) => {
   }
 
   for (const [key, expected] of Object.entries(conditions)) {
-    if (expected === undefined || expected === null || expected === "*") {
+    if (
+      expected === undefined ||
+      expected === null ||
+      expected === "*"
+    ) {
       continue;
     }
 
     const actual = context[key];
 
-    if (actual === undefined || actual === null || actual === "unknown") {
+    if (
+      actual === undefined ||
+      actual === null ||
+      actual === "unknown"
+    ) {
       return false;
     }
 
@@ -53,7 +72,7 @@ const conditionScore = (conditions) => {
   }
 
   return Object.values(conditions).filter(
-    (value) =>
+    value =>
       value !== undefined &&
       value !== null &&
       value !== "*"
@@ -71,17 +90,28 @@ const getExtension = (src) => {
   return match ? match[1].toLowerCase() : "";
 };
 
-const getSourceMime = (source) =>
-  normalizeText(source.mimeType) ||
-  normalizeText(source.type) ||
-  "";
+const getMimeEssence = (value) =>
+  String(value || "")
+    .split(";")[0]
+    .trim()
+    .toLowerCase();
 
 const getSourceType = (source, assetType) => {
-  const mime = getSourceMime(source);
+  const mime = getMimeEssence(
+    source.mimeType || source.mime || ""
+  );
 
   if (mime.startsWith("image/")) return "image";
   if (mime.startsWith("audio/")) return "audio";
   if (mime.startsWith("video/")) return "video";
+
+  if (
+    mime === "application/vnd.apple.mpegurl" ||
+    mime === "application/x-mpegurl" ||
+    mime === "application/dash+xml"
+  ) {
+    return "stream";
+  }
 
   return assetType;
 };
@@ -97,41 +127,116 @@ const getNetworkRank = (effectiveType) => {
   return ranks[normalizeText(effectiveType)] ?? 3;
 };
 
+const FORMAT_ORDER = {
+  image: [
+    "avif",
+    "webp",
+    "jxl",
+    "jpg",
+    "jpeg",
+    "png",
+    "apng",
+    "svg",
+    "gif",
+    "bmp",
+    "ico",
+    "tif",
+    "tiff",
+    "heic",
+    "heif"
+  ],
+
+  audio: [
+    "opus",
+    "m4a",
+    "mp3",
+    "ogg",
+    "oga",
+    "aac",
+    "flac",
+    "wav",
+    "wave",
+    "aiff",
+    "aif",
+    "mid",
+    "midi",
+    "amr",
+    "caf",
+    "3gp"
+  ],
+
+  video: [
+    "webm",
+    "mp4",
+    "m4v",
+    "ogv",
+    "mov",
+    "qt",
+    "mkv",
+    "avi",
+    "wmv",
+    "flv",
+    "mpg",
+    "mpeg",
+    "m2v",
+    "ts",
+    "m2ts",
+    "mts",
+    "3g2"
+  ],
+
+  stream: [
+    "m3u8",
+    "mpd"
+  ]
+};
+
 export class MediaSelector {
   constructor({ registry, detector = null } = {}) {
     if (!registry) {
-      throw new TypeError("MediaSelector requires a media registry.");
+      throw new TypeError(
+        "MediaSelector requires a media registry."
+      );
     }
 
     this.registry = registry;
     this.detector = detector;
   }
 
-  #canPlaySource(source, assetType) {
+  #getCapability(source, assetType) {
     if (!this.detector) {
-      return true;
+      return null;
     }
 
-    const type = getSourceType(source, assetType);
+    const normalizedSource = {
+      ...source,
+      type: getSourceType(source, assetType)
+    };
 
-    if (typeof this.detector.canPlaySource === "function") {
-      return this.detector.canPlaySource(source, type) !== false;
+    if (
+      typeof this.detector.canPlaySource === "function"
+    ) {
+      return this.detector.canPlaySource(normalizedSource);
     }
 
-    if (typeof this.detector.isSupported === "function") {
-      return this.detector.isSupported(source, type) !== false;
+    if (
+      typeof this.detector.isSupported === "function"
+    ) {
+      return this.detector.isSupported(normalizedSource);
     }
 
-    if (typeof this.detector.canPlay === "function") {
-      return this.detector.canPlay(source, type) !== false;
+    if (
+      typeof this.detector.canPlay === "function"
+    ) {
+      return this.detector.canPlay(normalizedSource);
     }
 
-    return true;
+    return null;
   }
 
   #selectVariant(asset, context) {
     const matching = asset.variants
-      .filter((variant) =>
+      .filter(variant =>
         matchesConditions(variant.conditions, context)
       )
       .sort(
@@ -143,79 +248,44 @@ export class MediaSelector {
     return matching[0] || null;
   }
 
+  #getFormatRank(source, assetType) {
+    if (
+      this.detector &&
+      typeof this.detector.getFormat === "function"
+    ) {
+      const format = this.detector.getFormat({
+        ...source,
+        type: getSourceType(source, assetType)
+      });
+
+      if (Number.isFinite(format.rank)) {
+        return format.rank;
+      }
+    }
+
+    const extension = getExtension(source.src);
+    const order = FORMAT_ORDER[assetType] || [];
+    const index = order.indexOf(extension);
+
+    return index < 0
+      ? 0
+      : Math.max(0, 100 - index * 5);
+  }
+
   #sourceScore(source, asset, context) {
     let score = Number(source.priority || 0);
 
+    const formatRank = this.#getFormatRank(
+      source,
+      asset.type
+    );
+
+    score += formatRank * 0.25;
+
     const extension = getExtension(source.src);
-    const networkRank = getNetworkRank(context.effectiveType);
-
-    const imageOrder = [
-      "avif",
-      "webp",
-      "jxl",
-      "jpg",
-      "jpeg",
-      "png",
-      "apng",
-      "gif",
-      "svg",
-      "bmp",
-      "ico",
-      "tif",
-      "tiff",
-      "heic",
-      "heif"
-    ];
-
-    const audioOrder = [
-      "opus",
-      "ogg",
-      "oga",
-      "m4a",
-      "mp3",
-      "aac",
-      "flac",
-      "wav",
-      "wave",
-      "aiff",
-      "mid",
-      "midi",
-      "amr",
-      "caf",
-      "3gp"
-    ];
-
-    const videoOrder = [
-      "webm",
-      "mp4",
-      "m4v",
-      "ogv",
-      "mov",
-      "mkv",
-      "avi",
-      "wmv",
-      "flv",
-      "mpg",
-      "mpeg",
-      "m2v",
-      "ts",
-      "m2ts",
-      "mts",
-      "3g2"
-    ];
-
-    const order =
-      asset.type === "image"
-        ? imageOrder
-        : asset.type === "audio"
-          ? audioOrder
-          : videoOrder;
-
-    const formatIndex = order.indexOf(extension);
-
-    if (formatIndex >= 0) {
-      score += Math.max(0, 40 - formatIndex * 2);
-    }
+    const networkRank = getNetworkRank(
+      context.effectiveType
+    );
 
     const targetWidth = asNumber(context.targetWidth);
 
@@ -226,51 +296,50 @@ export class MediaSelector {
     ) {
       if (source.width >= targetWidth) {
         score += 20;
+
         score -= Math.min(
           20,
-          (source.width - targetWidth) / targetWidth * 10
+          ((source.width - targetWidth) / targetWidth) * 10
         );
       } else {
         score -= Math.min(
           30,
-          (targetWidth - source.width) / targetWidth * 30
+          ((targetWidth - source.width) / targetWidth) * 30
         );
       }
     }
 
     const bitrate = asNumber(source.bitrate);
+    const maxBitrate = asNumber(context.maxBitrate);
 
-    if (bitrate && context.maxBitrate) {
-      if (bitrate <= context.maxBitrate) {
+    if (bitrate && maxBitrate) {
+      if (bitrate <= maxBitrate) {
         score += 15;
       } else {
-        score -= 30;
+        score -= Math.min(
+          50,
+          ((bitrate - maxBitrate) / maxBitrate) * 30
+        );
       }
     }
 
+    const sizeBytes = asNumber(source.sizeBytes);
+
     if (context.saveData) {
-      if (source.sizeBytes) {
-        score -= Math.min(35, source.sizeBytes / 100000);
+      if (sizeBytes) {
+        score -= Math.min(35, sizeBytes / 100000);
       }
 
       if (bitrate) {
         score -= Math.min(30, bitrate / 10000);
-      }
-
-      if (
-        asset.type === "video" &&
-        extension !== "webm" &&
-        extension !== "mp4"
-      ) {
-        score -= 10;
       }
     } else if (networkRank <= 1) {
       if (bitrate) {
         score -= Math.min(40, bitrate / 5000);
       }
 
-      if (source.sizeBytes) {
-        score -= Math.min(40, source.sizeBytes / 80000);
+      if (sizeBytes) {
+        score -= Math.min(40, sizeBytes / 80000);
       }
     }
 
@@ -278,21 +347,59 @@ export class MediaSelector {
       score += Math.min(10, source.quality / 10);
     }
 
+    if (
+      asset.type === "stream" &&
+      extension === "mpd"
+    ) {
+      score -= 2;
+    }
+
     return score;
   }
 
   #selectSource(asset, variant, context) {
     const candidates = variant.sources
-      .filter((source) =>
-        this.#canPlaySource(source, asset.type)
-      )
-      .map((source) => ({
+      .map(source => ({
         source,
-        score: this.#sourceScore(source, asset, context)
+        capability: this.#getCapability(
+          source,
+          asset.type
+        )
       }))
-      .sort((a, b) => b.score - a.score);
+      .filter(candidate =>
+        candidate.capability !== false
+      )
+      .map(candidate => ({
+        ...candidate,
+        score: this.#sourceScore(
+          candidate.source,
+          asset,
+          context
+        )
+      }))
+      .sort((a, b) => {
+        const aSupported = a.capability === true ? 1 : 0;
+        const bSupported = b.capability === true ? 1 : 0;
 
-    return candidates[0]?.source || null;
+        if (aSupported !== bSupported) {
+          return bSupported - aSupported;
+        }
+
+        return b.score - a.score;
+      });
+
+    if (candidates.length === 0) {
+      return null;
+    }
+
+    const selected = candidates[0];
+
+    return {
+      ...selected.source,
+      capability: selected.capability === true
+        ? "supported"
+        : "unknown"
+    };
   }
 
   select(assetId, suppliedContext = {}) {
@@ -313,7 +420,11 @@ export class MediaSelector {
       return null;
     }
 
-    const source = this.#selectSource(asset, variant, context);
+    const source = this.#selectSource(
+      asset,
+      variant,
+      context
+    );
 
     if (!source) {
       return null;
@@ -341,14 +452,20 @@ export class MediaSelector {
 
     const placements = this.registry
       .getPlacementsForSlot(slotId)
-      .filter((placement) =>
-        matchesConditions(placement.conditions, context)
+      .filter(placement =>
+        matchesConditions(
+          placement.conditions,
+          context
+        )
       );
 
     const results = [];
 
     for (const placement of placements) {
-      const selected = this.select(placement.assetId, context);
+      const selected = this.select(
+        placement.assetId,
+        context
+      );
 
       if (!selected) {
         continue;
@@ -364,7 +481,9 @@ export class MediaSelector {
       });
     }
 
-    return results.sort((a, b) => a.order - b.order);
+    return results.sort(
+      (a, b) => a.order - b.order
+    );
   }
 }
 
