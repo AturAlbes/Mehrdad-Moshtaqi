@@ -28,4 +28,4 @@ jobs:
           node-version: '24'
 
       - name: Run Media Engine Tests
-        run: node --experimental-default-type=module --test tests/unit/media-engine.test.mjs
+        run: npm run test:media
