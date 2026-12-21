@@ -2,7 +2,7 @@
 /*
  * Mehrdad Moshtaqi Website
  * Media Selector
- * Version: 3.2.1
+ * Version: 3.2.2
  *
  * Selects compatible media variants and sources.
  * Supports reusable assets and multiple placements per slot.
@@ -12,20 +12,21 @@
  *   false = confirmed unsupported or detector failure
  *   null  = unknown / not tested
  *
- * Detector errors always reject the source.
+ * Detector errors always reject the affected source.
  *
  * Selection order:
  * 1. Matching variants, most specific first.
  * 2. Compatible sources, confirmed support first.
- * 3. Source score, then deterministic ID order.
+ * 3. Source score, then deterministic code-point ID order.
  *
  * Disabled assets, variants, sources, slots and placements
  * are excluded when enabled === false.
  *
  * When enforceMaxBitrate is true:
- * - maxBitrate must be provided.
- * - sources without bitrate are rejected.
- * - sources above the limit are rejected.
+ * - maxBitrate must be a positive finite number.
+ * - audio, video and stream sources without a positive bitrate are rejected.
+ * - audio, video and stream sources above the limit are rejected.
+ * - image sources are not rejected for lacking a bitrate.
  *
  * This selector does not download media.
  * It only selects a compatible source.
@@ -47,14 +48,24 @@ const DEFAULT_CONTEXT = Object.freeze({
   allowUnknown: true
 });
 
+const MEDIA_TYPES = new Set([
+  "image",
+  "audio",
+  "video",
+  "stream"
+]);
+
 /* ---------- format order ---------- */
 
+/*
+ * These are canonical preference orders, not declarations of browser
+ * support. Actual support is determined by the detector when available.
+ */
 const FORMAT_ORDER = Object.freeze({
   image: [
     "avif",
     "webp",
     "jxl",
-    "jpg",
     "jpeg",
     "png",
     "apng",
@@ -62,7 +73,6 @@ const FORMAT_ORDER = Object.freeze({
     "gif",
     "bmp",
     "ico",
-    "tif",
     "tiff",
     "heic",
     "heif"
@@ -70,46 +80,41 @@ const FORMAT_ORDER = Object.freeze({
 
   audio: [
     "opus",
+    "mp4",
     "m4a",
+    "webm",
     "mp3",
     "ogg",
-    "oga",
     "aac",
     "flac",
     "wav",
-    "wave",
     "aiff",
-    "aif",
-    "mid",
     "midi",
     "amr",
     "caf",
-    "3gp"
+    "3gp",
+    "3g2"
   ],
 
   video: [
     "webm",
     "mp4",
-    "m4v",
     "ogv",
+    "ogg",
     "mov",
-    "qt",
     "mkv",
     "avi",
     "wmv",
     "flv",
-    "mpg",
     "mpeg",
-    "m2v",
     "ts",
-    "m2ts",
-    "mts",
+    "3gp",
     "3g2"
   ],
 
   stream: [
-    "m3u8",
-    "mpd"
+    "hls",
+    "dash"
   ]
 });
 
@@ -122,12 +127,15 @@ const EXTENSION_FORMAT_MAP = new Map([
   ["jxl", "jxl"],
   ["jpg", "jpeg"],
   ["jpeg", "jpeg"],
+  ["jpe", "jpeg"],
+  ["jfif", "jpeg"],
   ["png", "png"],
   ["apng", "apng"],
   ["svg", "svg"],
   ["gif", "gif"],
   ["bmp", "bmp"],
   ["ico", "ico"],
+  ["cur", "ico"],
   ["tif", "tiff"],
   ["tiff", "tiff"],
   ["heic", "heic"],
@@ -136,9 +144,13 @@ const EXTENSION_FORMAT_MAP = new Map([
   /* Audio */
   ["opus", "opus"],
   ["m4a", "m4a"],
+  ["m4b", "mp4"],
+  ["mp4", "mp4"],
   ["mp3", "mp3"],
+  ["mpga", "mp3"],
   ["ogg", "ogg"],
   ["oga", "ogg"],
+  ["ogx", "ogg"],
   ["aac", "aac"],
   ["flac", "flac"],
   ["wav", "wav"],
@@ -150,10 +162,10 @@ const EXTENSION_FORMAT_MAP = new Map([
   ["amr", "amr"],
   ["caf", "caf"],
   ["3gp", "3gp"],
+  ["3g2", "3g2"],
 
-  /* Video */
+  /* Video and shared audio/video containers */
   ["webm", "webm"],
-  ["mp4", "mp4"],
   ["m4v", "mp4"],
   ["ogv", "ogv"],
   ["mov", "mov"],
@@ -168,7 +180,6 @@ const EXTENSION_FORMAT_MAP = new Map([
   ["ts", "ts"],
   ["m2ts", "ts"],
   ["mts", "ts"],
-  ["3g2", "3g2"],
 
   /* Streaming */
   ["m3u8", "hls"],
@@ -186,6 +197,7 @@ const MIME_FORMAT_MAP = new Map([
   ["image/jpg", "jpeg"],
   ["image/pjpeg", "jpeg"],
   ["image/png", "png"],
+  ["image/x-png", "png"],
   ["image/apng", "apng"],
   ["image/svg+xml", "svg"],
   ["image/gif", "gif"],
@@ -201,9 +213,11 @@ const MIME_FORMAT_MAP = new Map([
   ["audio/opus", "opus"],
   ["audio/mp4", "mp4"],
   ["audio/x-m4a", "mp4"],
+  ["audio/webm", "webm"],
   ["audio/mpeg", "mp3"],
   ["audio/mp3", "mp3"],
   ["audio/ogg", "ogg"],
+  ["audio/x-ogg", "ogg"],
   ["audio/aac", "aac"],
   ["audio/x-aac", "aac"],
   ["audio/flac", "flac"],
@@ -236,6 +250,11 @@ const MIME_FORMAT_MAP = new Map([
   ["video/3gpp", "3gp"],
   ["video/3gpp2", "3g2"],
 
+  /* Generic media containers */
+  ["application/mp4", "mp4"],
+  ["application/ogg", "ogg"],
+  ["application/x-ogg", "ogg"],
+
   /* Streaming */
   ["application/vnd.apple.mpegurl", "hls"],
   ["application/x-mpegurl", "hls"],
@@ -245,17 +264,15 @@ const MIME_FORMAT_MAP = new Map([
 ]);
 
 /*
- * Equivalent formats.
- *
- * These groups describe legitimate container and extension
- * relationships. They do NOT mean every format is interchangeable.
+ * These equivalence groups cover legitimate extension/container aliases.
+ * They do not imply that every codec inside a container is supported.
+ * 3GP and 3G2 are deliberately NOT treated as equivalent.
  */
 const FORMAT_EQUIVALENCE = (() => {
   const groups = [
     ["ogg", "opus", "ogv"],
     ["mp4", "m4a"],
-    ["ts"],
-    ["3gp", "3g2"]
+    ["png", "apng"]
   ];
 
   const map = new Map();
@@ -285,6 +302,9 @@ const formatsEquivalent = (a, b) => {
 const FALLBACK_RANK_STEP = 5;
 const FALLBACK_RANK_MAX = 100;
 const UNKNOWN_FORMAT_RANK = 1;
+const MAX_PROBE_CACHE_ENTRIES = 256;
+const MAX_TARGET_WIDTH = 100000;
+const MAX_DEVICE_PIXEL_RATIO = 16;
 
 const NETWORK_RANKS = Object.freeze({
   "slow-2g": 0,
@@ -298,6 +318,12 @@ const STREAM_EXTENSIONS = new Set([
   "mpd"
 ]);
 
+const OGG_FORMATS = new Set([
+  "ogg",
+  "opus",
+  "ogv"
+]);
+
 const STREAM_MIME_TYPES = new Set([
   "application/vnd.apple.mpegurl",
   "application/x-mpegurl",
@@ -306,12 +332,98 @@ const STREAM_MIME_TYPES = new Set([
   "application/dash+xml"
 ]);
 
-const AV_CONTAINER_SUBTYPES = new Set([
+const GENERIC_CONTAINER_MIME_TYPES = new Set([
+  "application/octet-stream",
+  "application/x-octet-stream",
+  "binary/octet-stream",
+  "application/mp4",
+  "application/ogg",
+  "application/x-ogg"
+]);
+
+const AUDIO_ONLY_EXTENSIONS = new Set([
+  "opus",
+  "m4a",
+  "m4b",
+  "mp3",
+  "mpga",
+  "oga",
+  "aac",
+  "flac",
+  "wav",
+  "wave",
+  "aiff",
+  "aif",
+  "mid",
+  "midi",
+  "amr",
+  "caf"
+]);
+
+const VIDEO_ONLY_EXTENSIONS = new Set([
+  "m4v",
+  "ogv"
+]);
+
+const AMBIGUOUS_AV_EXTENSIONS = new Set([
   "mp4",
   "webm",
   "ogg",
+  "ogx",
+  "mov",
+  "qt",
+  "mkv",
+  "avi",
+  "wmv",
+  "flv",
+  "mpg",
+  "mpeg",
+  "m2v",
+  "ts",
+  "m2ts",
+  "mts",
+  "3gp",
+  "3g2"
+]);
+
+const AV_CONTAINER_SUBTYPES = new Set([
+  "mp4",
+  "x-m4v",
+  "webm",
+  "ogg",
+  "quicktime",
+  "x-matroska",
+  "x-msvideo",
+  "x-ms-wmv",
+  "x-flv",
+  "mpeg",
+  "mp2t",
+  "vnd.dlna.mpeg-tts",
   "3gpp",
   "3gpp2"
+]);
+
+const AV_CONTAINER_EXTENSIONS = new Set([
+  "mp4",
+  "m4v",
+  "webm",
+  "ogg",
+  "ogv",
+  "ogx",
+  "mov",
+  "qt",
+  "mkv",
+  "avi",
+  "wmv",
+  "flv",
+  "mpg",
+  "mpeg",
+  "m2v",
+  "ts",
+  "m2ts",
+  "mts",
+  "3gp",
+  "3g2"
 ]);
 
 const REGISTRY_METHODS = [
@@ -392,6 +504,16 @@ const toBoolean = (value, fallback) => {
   return fallback;
 };
 
+const isThenable = (value) =>
+  value !== null &&
+  (typeof value === "object" || typeof value === "function") &&
+  typeof value.then === "function";
+
+const compareText = (a, b) => {
+  if (a === b) return 0;
+  return a < b ? -1 : 1;
+};
+
 const getMimeEssence = (value) => {
   if (typeof value !== "string") return "";
 
@@ -401,8 +523,23 @@ const getMimeEssence = (value) => {
     .toLowerCase();
 };
 
+const getSourceMimeFull = (source) => {
+  const values = [source?.mimeType, source?.mime];
+
+  for (const value of values) {
+    if (typeof value === "string" && value.trim() !== "") {
+      return value
+        .trim()
+        .toLowerCase()
+        .replace(/\s*;\s*/g, "; ");
+    }
+  }
+
+  return "";
+};
+
 const getSourceMime = (source) =>
-  getMimeEssence(source?.mimeType || source?.mime || "");
+  getMimeEssence(getSourceMimeFull(source));
 
 const getExtension = (src) => {
   if (typeof src !== "string") return "";
@@ -413,7 +550,7 @@ const getExtension = (src) => {
     return "";
   }
 
-  let pathname = input;
+  let pathname;
 
   try {
     pathname = new URL(
@@ -421,7 +558,7 @@ const getExtension = (src) => {
       "https://local.invalid/"
     ).pathname;
   } catch {
-    pathname = input.split(/[?#]/, 1)[0];
+    return "";
   }
 
   const fileName = pathname.slice(
@@ -430,18 +567,48 @@ const getExtension = (src) => {
 
   const dot = fileName.lastIndexOf(".");
 
-  return dot >= 0
+  return dot > 0
     ? fileName.slice(dot + 1).toLowerCase()
     : "";
 };
 
-const isAudioVideoContainer = (mime) => {
-  const [major, minor] = mime.split("/");
+const isAllowedSourceUrl = (value) => {
+  if (typeof value !== "string") return false;
 
-  return (
-    (major === "audio" || major === "video") &&
+  const src = value.trim();
+
+  if (
+    src === "" ||
+    src !== value ||
+    /[\u0000-\u001F\u007F]/.test(src)
+  ) {
+    return false;
+  }
+
+  try {
+    const url = new URL(
+      src,
+      "https://local.invalid/"
+    );
+
+    return ["http:", "https:", "blob:"].includes(url.protocol);
+  } catch {
+    return false;
+  }
+};
+
+const isAudioVideoContainer = (mime, extension) => {
+  const normalizedMime = getMimeEssence(mime);
+  const [major, minor] = normalizedMime.split("/");
+
+  if (
+    major === "video" &&
     AV_CONTAINER_SUBTYPES.has(minor)
-  );
+  ) {
+    return true;
+  }
+
+  return AV_CONTAINER_EXTENSIONS.has(extension);
 };
 
 /* ---------- format identification ---------- */
@@ -451,6 +618,50 @@ const getFormatFromMime = (mime) =>
 
 const getFormatFromExtension = (extension) =>
   EXTENSION_FORMAT_MAP.get(extension) || null;
+
+const getSourceTypeFromExtension = (extension, assetType) => {
+  if (!extension) return assetType;
+
+  if (STREAM_EXTENSIONS.has(extension)) {
+    return "stream";
+  }
+
+  if (AUDIO_ONLY_EXTENSIONS.has(extension)) {
+    return "audio";
+  }
+
+  if (VIDEO_ONLY_EXTENSIONS.has(extension)) {
+    return "video";
+  }
+
+  if (
+    AMBIGUOUS_AV_EXTENSIONS.has(extension) &&
+    (assetType === "audio" || assetType === "video")
+  ) {
+    return assetType;
+  }
+
+  const format = getFormatFromExtension(extension);
+
+  if (!format) {
+    return "unsupported";
+  }
+
+  if (
+    MEDIA_TYPES.has(assetType) &&
+    (FORMAT_ORDER[assetType] || []).includes(format)
+  ) {
+    return assetType;
+  }
+
+  for (const [type, formats] of Object.entries(FORMAT_ORDER)) {
+    if (formats.includes(format)) {
+      return type;
+    }
+  }
+
+  return assetType;
+};
 
 const getSourceType = (source, assetType) => {
   const mime = getSourceMime(source);
@@ -471,23 +682,22 @@ const getSourceType = (source, assetType) => {
     return "video";
   }
 
-  const extension = getExtension(source?.src);
-
-  if (extension) {
-    if (STREAM_EXTENSIONS.has(extension)) {
-      return "stream";
+  if (mime) {
+    if (GENERIC_CONTAINER_MIME_TYPES.has(mime)) {
+      return getSourceTypeFromExtension(
+        getExtension(source?.src),
+        assetType
+      );
     }
 
-    if (getFormatFromExtension(extension)) {
-      for (const [type, formats] of Object.entries(FORMAT_ORDER)) {
-        if (formats.includes(extension)) {
-          return type;
-        }
-      }
-    }
+    /* An explicit non-media MIME type must not be overridden by a filename. */
+    return "unsupported";
   }
 
-  return assetType;
+  return getSourceTypeFromExtension(
+    getExtension(source?.src),
+    assetType
+  );
 };
 
 const getMimeExtensionConsistency = (mime, extension) => {
@@ -497,9 +707,60 @@ const getMimeExtensionConsistency = (mime, extension) => {
 
   const mimeFormat = getFormatFromMime(mime);
   const extensionFormat = getFormatFromExtension(extension);
+  const major = mime.split("/")[0];
+
+  /* A known streaming MIME and a known file extension must agree. */
+  if (STREAM_MIME_TYPES.has(mime)) {
+    return STREAM_EXTENSIONS.has(extension)
+      ? "match"
+      : getFormatFromExtension(extension)
+        ? "mismatch"
+        : "unknown";
+  }
+
+  if (STREAM_EXTENSIONS.has(extension)) {
+    return mimeFormat
+      ? "mismatch"
+      : "unknown";
+  }
 
   if (!mimeFormat || !extensionFormat) {
     return "unknown";
+  }
+
+  /* Ogg-related extensions are not interchangeable across media kinds. */
+  if (
+    OGG_FORMATS.has(mimeFormat) &&
+    OGG_FORMATS.has(extensionFormat)
+  ) {
+    if (major === "audio") {
+      return ["ogg", "opus"].includes(extensionFormat)
+        ? "match"
+        : "mismatch";
+    }
+
+    if (major === "video") {
+      return ["ogg", "ogv"].includes(extensionFormat)
+        ? "match"
+        : "mismatch";
+    }
+
+    return "match";
+  }
+
+  /* MP4-family aliases must still respect audio-only/video-only suffixes. */
+  if (
+    major === "audio" &&
+    VIDEO_ONLY_EXTENSIONS.has(extension)
+  ) {
+    return "mismatch";
+  }
+
+  if (
+    major === "video" &&
+    AUDIO_ONLY_EXTENSIONS.has(extension)
+  ) {
+    return "mismatch";
   }
 
   return formatsEquivalent(mimeFormat, extensionFormat)
@@ -510,8 +771,13 @@ const getMimeExtensionConsistency = (mime, extension) => {
 const isSourceTypeAllowed = (
   sourceType,
   assetType,
-  mime
+  mime,
+  extension
 ) => {
+  if (sourceType === "unsupported") {
+    return false;
+  }
+
   if (sourceType === assetType) {
     return true;
   }
@@ -520,8 +786,11 @@ const isSourceTypeAllowed = (
     return assetType === "audio" || assetType === "video";
   }
 
-  if (assetType === "audio" && sourceType === "video") {
-    return isAudioVideoContainer(mime);
+  if (
+    assetType === "audio" &&
+    sourceType === "video"
+  ) {
+    return isAudioVideoContainer(mime, extension);
   }
 
   return false;
@@ -571,9 +840,13 @@ const valuesEqual = (a, b) => {
     typeof normalizedA === "boolean" ||
     typeof normalizedB === "boolean"
   ) {
+    const booleanA = toBoolean(normalizedA, null);
+    const booleanB = toBoolean(normalizedB, null);
+
     return (
-      toBoolean(normalizedA, normalizedA) ===
-      toBoolean(normalizedB, normalizedB)
+      booleanA !== null &&
+      booleanB !== null &&
+      booleanA === booleanB
     );
   }
 
@@ -606,14 +879,14 @@ const matchesConditions = (conditions, context) => {
     if (
       actualValue === undefined ||
       actualValue === null ||
-      actualValue === "unknown"
+      normalizeText(actualValue) === "unknown"
     ) {
       return false;
     }
 
     if (Array.isArray(expectedValue)) {
       const matched = expectedValue.some(
-        item => valuesEqual(item, actualValue)
+        item => item === "*" || valuesEqual(item, actualValue)
       );
 
       if (!matched) return false;
@@ -634,12 +907,26 @@ const conditionScore = (conditions) => {
     return 0;
   }
 
-  return Object.values(conditions).filter(
-    value =>
-      value !== undefined &&
-      value !== null &&
-      value !== "*"
-  ).length;
+  return Object.values(conditions).filter(value => {
+    if (
+      value === undefined ||
+      value === null ||
+      value === "*"
+    ) {
+      return false;
+    }
+
+    if (Array.isArray(value)) {
+      return value.some(
+        item =>
+          item !== undefined &&
+          item !== null &&
+          item !== "*"
+      );
+    }
+
+    return true;
+  }).length;
 };
 
 /* ---------- context ---------- */
@@ -660,7 +947,8 @@ const normalizeContext = (suppliedContext = {}) => {
     ...suppliedContext
   };
 
-  const maxBitrate = nonNegativeNumber(merged.maxBitrate);
+  const maxBitrate = positiveNumber(merged.maxBitrate);
+  const targetWidth = positiveNumber(merged.targetWidth);
 
   const enforceMaxBitrate = toBoolean(
     merged.enforceMaxBitrate,
@@ -669,7 +957,7 @@ const normalizeContext = (suppliedContext = {}) => {
 
   if (enforceMaxBitrate && maxBitrate === null) {
     throw new TypeError(
-      "maxBitrate is required when enforceMaxBitrate is true."
+      "maxBitrate must be a positive finite number when enforceMaxBitrate is true."
     );
   }
 
@@ -685,11 +973,14 @@ const normalizeContext = (suppliedContext = {}) => {
 
     enforceMaxBitrate,
 
-    targetWidth: positiveNumber(merged.targetWidth),
+    targetWidth: targetWidth === null
+      ? null
+      : Math.min(MAX_TARGET_WIDTH, targetWidth),
 
-    devicePixelRatio: Math.max(
+    devicePixelRatio: clamp(
+      finiteNumber(merged.devicePixelRatio, 1),
       1,
-      finiteNumber(merged.devicePixelRatio, 1)
+      MAX_DEVICE_PIXEL_RATIO
     ),
 
     maxBitrate,
@@ -703,49 +994,57 @@ const normalizeContext = (suppliedContext = {}) => {
 export function readBrowserContext() {
   const context = {};
 
-  if (typeof navigator !== "undefined") {
-    const connection =
-      navigator.connection ||
-      navigator.mozConnection ||
-      navigator.webkitConnection;
+  try {
+    if (typeof navigator !== "undefined") {
+      const connection =
+        navigator.connection ||
+        navigator.mozConnection ||
+        navigator.webkitConnection;
 
-    if (connection) {
-      if (typeof connection.saveData === "boolean") {
-        context.saveData = connection.saveData;
-      }
+      if (connection) {
+        if (typeof connection.saveData === "boolean") {
+          context.saveData = connection.saveData;
+        }
 
-      if (typeof connection.effectiveType === "string") {
-        context.effectiveType = connection.effectiveType;
-      }
+        if (typeof connection.effectiveType === "string") {
+          context.effectiveType = connection.effectiveType;
+        }
 
-      if (Number.isFinite(connection.downlink)) {
-        context.downlink = connection.downlink;
+        if (Number.isFinite(connection.downlink)) {
+          context.downlink = connection.downlink;
+        }
       }
     }
+  } catch {
+    /* Browser-specific Network Information APIs are optional. */
   }
 
-  if (
-    typeof window !== "undefined" &&
-    Number.isFinite(window.devicePixelRatio)
-  ) {
-    context.devicePixelRatio = window.devicePixelRatio;
-  }
-
-  if (typeof window !== "undefined") {
-    const viewport = window.visualViewport;
-
+  try {
     if (
-      viewport &&
-      Number.isFinite(viewport.width) &&
-      viewport.width > 0
+      typeof window !== "undefined" &&
+      Number.isFinite(window.devicePixelRatio)
     ) {
-      context.targetWidth = Math.round(viewport.width);
-    } else if (
-      Number.isFinite(window.innerWidth) &&
-      window.innerWidth > 0
-    ) {
-      context.targetWidth = window.innerWidth;
+      context.devicePixelRatio = window.devicePixelRatio;
     }
+
+    if (typeof window !== "undefined") {
+      const viewport = window.visualViewport;
+
+      if (
+        viewport &&
+        Number.isFinite(viewport.width) &&
+        viewport.width > 0
+      ) {
+        context.targetWidth = Math.round(viewport.width);
+      } else if (
+        Number.isFinite(window.innerWidth) &&
+        window.innerWidth > 0
+      ) {
+        context.targetWidth = window.innerWidth;
+      }
+    }
+  } catch {
+    /* Viewport information is optional and must not break selection. */
   }
 
   return context;
@@ -754,57 +1053,81 @@ export function readBrowserContext() {
 /* ---------- sorting ---------- */
 
 const getId = (item) => {
-  const raw = item?.id ?? item?.src ?? "";
-  const value = String(raw);
+  const id = item?.id;
 
-  return value.length > 0 ? value : "";
+  if (
+    id !== undefined &&
+    id !== null &&
+    String(id).trim() !== ""
+  ) {
+    return String(id);
+  }
+
+  const src = item?.src;
+
+  if (
+    src !== undefined &&
+    src !== null &&
+    String(src).trim() !== ""
+  ) {
+    return String(src);
+  }
+
+  return "";
+};
+
+const compareNumberAsc = (a, b) => {
+  if (a === b) return 0;
+  return a < b ? -1 : 1;
+};
+
+const compareNumberDesc = (a, b) => {
+  if (a === b) return 0;
+  return a > b ? -1 : 1;
 };
 
 const compareVariants = (a, b) =>
-  conditionScore(b.conditions) -
-    conditionScore(a.conditions) ||
-
-  finiteNumber(b.priority, 0) -
-    finiteNumber(a.priority, 0) ||
-
-  getId(a).localeCompare(getId(b));
+  compareNumberDesc(
+    conditionScore(a.conditions),
+    conditionScore(b.conditions)
+  ) ||
+  compareNumberDesc(
+    finiteNumber(a.priority, 0),
+    finiteNumber(b.priority, 0)
+  ) ||
+  compareText(getId(a), getId(b));
 
 const compareCandidates = (a, b) => {
   const aSupported = a.capability === true ? 1 : 0;
   const bSupported = b.capability === true ? 1 : 0;
 
-  if (aSupported !== bSupported) {
-    return bSupported - aSupported;
-  }
-
-  if (a.score !== b.score) {
-    return b.score - a.score;
-  }
-
-  return getId(a.source).localeCompare(
-    getId(b.source)
+  return (
+    compareNumberDesc(aSupported, bSupported) ||
+    compareNumberDesc(a.score, b.score) ||
+    compareText(getId(a.source), getId(b.source))
   );
 };
 
 const comparePlacements = (a, b) =>
-  finiteNumber(a.order, 0) -
-    finiteNumber(b.order, 0) ||
-
-  getId(a.placement).localeCompare(
+  compareNumberAsc(
+    finiteNumber(a.order, 0),
+    finiteNumber(b.order, 0)
+  ) ||
+  compareText(
+    getId(a.placement),
     getId(b.placement)
   );
 
-const toCapability = (value) => {
-  return value === true || value === false
+const toCapability = (value) =>
+  value === true || value === false
     ? value
     : null;
-};
 
 /* ---------- format ranking ---------- */
 
 const getSourceOrderRank = (
   source,
-  assetType,
+  sourceType,
   detectorRank = null
 ) => {
   if (
@@ -814,11 +1137,14 @@ const getSourceOrderRank = (
     return detectorRank;
   }
 
-  const sourceType = getSourceType(source, assetType);
+  const mime = getSourceMime(source);
   const extension = getExtension(source.src);
+  const format =
+    getFormatFromMime(mime) ||
+    getFormatFromExtension(extension);
 
   const formats = FORMAT_ORDER[sourceType] || [];
-  const index = formats.indexOf(extension);
+  const index = formats.indexOf(format);
 
   if (index < 0) {
     return UNKNOWN_FORMAT_RANK;
@@ -834,23 +1160,27 @@ const getSourceOrderRank = (
 /* ---------- compatibility validation ---------- */
 
 /*
- * Returns:
- *   null       = invalid source
- *   object     = valid source with optional detector rank
- *
- * getFormat() is called only once per validation.
- * Its result is reused by scoring.
+ * Returns null for an invalid source, otherwise returns the source type
+ * and the optional rank obtained from one detector.getFormat() call.
  */
 const validateSourceCompatibility = (
   source,
   assetType,
   detector
 ) => {
-  if (!source || typeof source !== "object") {
+  if (
+    !source ||
+    typeof source !== "object" ||
+    Array.isArray(source)
+  ) {
     return null;
   }
 
   if (source.enabled === false) {
+    return null;
+  }
+
+  if (!isAllowedSourceUrl(source.src)) {
     return null;
   }
 
@@ -875,7 +1205,8 @@ const validateSourceCompatibility = (
     !isSourceTypeAllowed(
       sourceType,
       assetType,
-      mime
+      mime,
+      extension
     )
   ) {
     return null;
@@ -892,6 +1223,11 @@ const validateSourceCompatibility = (
         ...source,
         type: sourceType
       });
+
+      /* getFormat() is a synchronous metadata method. */
+      if (isThenable(format)) {
+        return null;
+      }
 
       if (
         format &&
@@ -945,8 +1281,13 @@ const SCORE_WEIGHTS = Object.freeze({
 const QUALITY_MIN = 0;
 const QUALITY_MAX = 100;
 
+const isBitrateConstrainedType = (type) =>
+  type === "audio" ||
+  type === "video" ||
+  type === "stream";
+
 const getBitrateValue = (source) =>
-  nonNegativeNumber(source.bitrate);
+  positiveNumber(source.bitrate);
 
 const getSizeValue = (source) =>
   nonNegativeNumber(source.sizeBytes);
@@ -972,34 +1313,45 @@ const getQualityValue = (source) => {
 
 /*
  * Concurrent calls with the same key share one Promise.
- *
- * Values are normalized to:
- *   true / false / null
- *
- * Rejected promises are removed from the cache.
+ * Cache entries are bounded, and a failed older request cannot delete
+ * a newer entry that reused the same key after clearProbeCache().
  */
 const probeCacheGetOrRun = (
   cache,
   key,
   runner
 ) => {
-  const existing = cache.get(key);
+  if (cache.has(key)) {
+    const existing = cache.get(key);
 
-  if (existing) {
+    /* Refresh insertion order for a small LRU-style cache. */
+    cache.delete(key);
+    cache.set(key, existing);
+
     return existing;
   }
 
-  const promise = Promise.resolve()
+  let promise;
+
+  promise = Promise.resolve()
     .then(runner)
     .then(value => ({
       value: toCapability(value)
     }))
     .catch(error => {
-      cache.delete(key);
+      if (cache.get(key) === promise) {
+        cache.delete(key);
+      }
+
       throw error;
     });
 
   cache.set(key, promise);
+
+  while (cache.size > MAX_PROBE_CACHE_ENTRIES) {
+    const oldestKey = cache.keys().next().value;
+    cache.delete(oldestKey);
+  }
 
   return promise;
 };
@@ -1011,9 +1363,13 @@ export class MediaSelector {
     registry,
     detector = null
   } = {}) {
-    if (!registry) {
+    if (
+      !registry ||
+      (typeof registry !== "object" &&
+        typeof registry !== "function")
+    ) {
       throw new TypeError(
-        "MediaSelector requires a media registry."
+        "MediaSelector requires a media registry object."
       );
     }
 
@@ -1029,7 +1385,7 @@ export class MediaSelector {
       detector !== null &&
       (
         typeof detector !== "object" ||
-        detector === null
+        Array.isArray(detector)
       )
     ) {
       throw new TypeError(
@@ -1040,20 +1396,53 @@ export class MediaSelector {
     this.registry = registry;
     this.detector = detector;
     this._probeCache = new Map();
+    this._destroyed = false;
+  }
+
+  #assertAlive() {
+    if (this._destroyed || !this.registry) {
+      throw new Error(
+        "MediaSelector has been destroyed and can no longer be used."
+      );
+    }
+  }
+
+  #getAsset(assetId) {
+    const asset = this.registry.getAsset(assetId);
+
+    if (isThenable(asset)) {
+      throw new TypeError(
+        "registry.getAsset() must be synchronous."
+      );
+    }
+
+    if (
+      !asset ||
+      typeof asset !== "object" ||
+      Array.isArray(asset)
+    ) {
+      return null;
+    }
+
+    if (!MEDIA_TYPES.has(asset.type)) {
+      return null;
+    }
+
+    return asset;
   }
 
   /* ---------- source normalization ---------- */
 
-  #normalizeSource(source, assetType) {
+  #normalizeSource(source, sourceType) {
     return {
       ...source,
-      type: getSourceType(source, assetType)
+      type: sourceType
     };
   }
 
   /* ---------- synchronous capability ---------- */
 
-  #getCapability(source, assetType) {
+  #getCapability(source, sourceType) {
     const detector = this.detector;
 
     if (!detector) {
@@ -1062,26 +1451,29 @@ export class MediaSelector {
 
     const normalizedSource = this.#normalizeSource(
       source,
-      assetType
+      sourceType
     );
 
+    const methods = [
+      "canPlaySource",
+      "isSupported",
+      "canPlay"
+    ];
+
     try {
-      if (typeof detector.canPlaySource === "function") {
-        return toCapability(
-          detector.canPlaySource(normalizedSource)
-        );
-      }
+      for (const method of methods) {
+        if (typeof detector[method] !== "function") {
+          continue;
+        }
 
-      if (typeof detector.isSupported === "function") {
-        return toCapability(
-          detector.isSupported(normalizedSource)
-        );
-      }
+        const result = detector[method](normalizedSource);
 
-      if (typeof detector.canPlay === "function") {
-        return toCapability(
-          detector.canPlay(normalizedSource)
-        );
+        /* A Promise from a synchronous method is a detector contract error. */
+        if (isThenable(result)) {
+          return false;
+        }
+
+        return toCapability(result);
       }
     } catch {
       return false;
@@ -1092,7 +1484,7 @@ export class MediaSelector {
 
   /* ---------- asynchronous capability ---------- */
 
-  async #getCapabilityAsync(source, assetType) {
+  async #getCapabilityAsync(source, sourceType) {
     const detector = this.detector;
 
     if (!detector) {
@@ -1101,24 +1493,23 @@ export class MediaSelector {
 
     const normalizedSource = this.#normalizeSource(
       source,
-      assetType
+      sourceType
     );
 
-    const mime = getSourceMime(source);
-    const type = normalizedSource.type;
+    const mime = getSourceMimeFull(source);
 
-    const detectKey = [
+    const detectKey = JSON.stringify([
       "detect",
-      type,
-      source.src || "",
+      sourceType,
+      source.src,
       mime
-    ].join("|");
+    ]);
 
-    const probeKey = [
-      "probe",
-      type,
+    const probeKey = JSON.stringify([
+      "probe-image",
+      sourceType,
       mime
-    ].join("|");
+    ]);
 
     try {
       if (typeof detector.detectAsync === "function") {
@@ -1130,9 +1521,17 @@ export class MediaSelector {
               normalizedSource
             );
 
-            return toCapability(
-              response?.supported ?? response
-            );
+            const supported =
+              response !== null &&
+              typeof response === "object" &&
+              Object.prototype.hasOwnProperty.call(
+                response,
+                "supported"
+              )
+                ? response.supported
+                : response;
+
+            return toCapability(supported);
           }
         );
 
@@ -1141,16 +1540,21 @@ export class MediaSelector {
         }
       }
 
-      if (type === "image" && mime) {
-        const probe =
-          detector.probeImageSupport ||
-          detector.probeImageDecoderSupport;
+      if (sourceType === "image" && mime) {
+        const probeMethods = [
+          detector.probeImageSupport,
+          detector.probeImageDecoderSupport
+        ];
 
-        if (typeof probe === "function") {
+        const probe = probeMethods.find(
+          method => typeof method === "function"
+        );
+
+        if (probe) {
           const result = await probeCacheGetOrRun(
             this._probeCache,
             probeKey,
-            () => probe.call(detector, mime)
+            () => probe.call(detector, getSourceMime(source))
           );
 
           if (result.value !== null) {
@@ -1164,7 +1568,7 @@ export class MediaSelector {
 
     return this.#getCapability(
       source,
-      assetType
+      sourceType
     );
   }
 
@@ -1178,6 +1582,8 @@ export class MediaSelector {
     return variants
       .filter(variant =>
         variant &&
+        typeof variant === "object" &&
+        !Array.isArray(variant) &&
         variant.enabled !== false &&
         matchesConditions(
           variant.conditions,
@@ -1193,7 +1599,8 @@ export class MediaSelector {
     source,
     asset,
     context,
-    detectorRank = null
+    detectorRank = null,
+    sourceType = asset.type
   ) {
     let score = finiteNumber(
       source.priority,
@@ -1202,7 +1609,7 @@ export class MediaSelector {
 
     const formatRank = getSourceOrderRank(
       source,
-      asset.type,
+      sourceType,
       detectorRank
     );
 
@@ -1211,22 +1618,22 @@ export class MediaSelector {
       SCORE_WEIGHTS.FORMAT_RANK_SCALE;
 
     const isImage = asset.type === "image";
-
-    const isAudioVideo =
-      asset.type === "audio" ||
-      asset.type === "video";
+    const isBitrateMedia = isBitrateConstrainedType(asset.type);
 
     /* Image dimensions */
 
     if (isImage) {
       const requiredWidth = context.targetWidth
-        ? context.targetWidth *
-          context.devicePixelRatio
+        ? context.targetWidth * context.devicePixelRatio
         : null;
 
       const sourceWidth = getWidthValue(source);
 
-      if (requiredWidth && sourceWidth) {
+      if (
+        requiredWidth &&
+        Number.isFinite(requiredWidth) &&
+        sourceWidth
+      ) {
         if (sourceWidth >= requiredWidth) {
           score +=
             SCORE_WEIGHTS.WIDTH_MATCH_BONUS;
@@ -1257,7 +1664,7 @@ export class MediaSelector {
     const maxBitrate = context.maxBitrate;
 
     if (
-      isAudioVideo &&
+      isBitrateMedia &&
       bitrate !== null &&
       maxBitrate !== null
     ) {
@@ -1265,16 +1672,13 @@ export class MediaSelector {
         score +=
           SCORE_WEIGHTS.BITRATE_MATCH_BONUS;
       } else {
-        score -=
-          maxBitrate > 0
-            ? Math.min(
-                SCORE_WEIGHTS.BITRATE_EXCEED_PENALTY_MAX,
-                (
-                  (bitrate - maxBitrate) /
-                  maxBitrate
-                ) * 30
-              )
-            : SCORE_WEIGHTS.BITRATE_EXCEED_PENALTY_MAX;
+        score -= Math.min(
+          SCORE_WEIGHTS.BITRATE_EXCEED_PENALTY_MAX,
+          (
+            (bitrate - maxBitrate) /
+            maxBitrate
+          ) * 30
+        );
       }
     }
 
@@ -1302,7 +1706,7 @@ export class MediaSelector {
         );
       }
 
-      if (bitrate !== null) {
+      if (bitrate !== null && isBitrateMedia) {
         bitratePenalty = Math.max(
           bitratePenalty,
           Math.min(
@@ -1324,7 +1728,7 @@ export class MediaSelector {
         );
       }
 
-      if (bitrate !== null) {
+      if (bitrate !== null && isBitrateMedia) {
         bitratePenalty = Math.max(
           bitratePenalty,
           Math.min(
@@ -1359,7 +1763,8 @@ export class MediaSelector {
     asset,
     context,
     capability,
-    detectorRank = null
+    detectorRank = null,
+    sourceType = asset.type
   ) {
     if (capability === false) {
       return null;
@@ -1374,7 +1779,7 @@ export class MediaSelector {
 
     if (
       context.enforceMaxBitrate &&
-      context.maxBitrate !== null
+      isBitrateConstrainedType(asset.type)
     ) {
       const bitrate = getBitrateValue(source);
 
@@ -1395,7 +1800,8 @@ export class MediaSelector {
         source,
         asset,
         context,
-        detectorRank
+        detectorRank,
+        sourceType
       )
     };
   }
@@ -1455,7 +1861,7 @@ export class MediaSelector {
 
       const capability = this.#getCapability(
         source,
-        asset.type
+        validation.sourceType
       );
 
       candidates.push(
@@ -1464,7 +1870,8 @@ export class MediaSelector {
           asset,
           context,
           capability,
-          validation.detectorRank
+          validation.detectorRank,
+          validation.sourceType
         )
       );
     }
@@ -1500,15 +1907,18 @@ export class MediaSelector {
 
         const capability = await this.#getCapabilityAsync(
           source,
-          asset.type
+          validation.sourceType
         );
+
+        this.#assertAlive();
 
         return this.#buildCandidate(
           source,
           asset,
           context,
           capability,
-          validation.detectorRank
+          validation.detectorRank,
+          validation.sourceType
         );
       })
     );
@@ -1522,15 +1932,17 @@ export class MediaSelector {
   /* ---------- direct asset selection ---------- */
 
   select(assetId, suppliedContext = {}) {
-    const asset = this.registry.getAsset(assetId);
-
-    if (!asset || asset.enabled === false) {
-      return null;
-    }
+    this.#assertAlive();
 
     const context = normalizeContext(
       suppliedContext
     );
+
+    const asset = this.#getAsset(assetId);
+
+    if (!asset || asset.enabled === false) {
+      return null;
+    }
 
     for (const variant of this.#matchingVariants(
       asset,
@@ -1559,15 +1971,17 @@ export class MediaSelector {
     assetId,
     suppliedContext = {}
   ) {
-    const asset = this.registry.getAsset(assetId);
-
-    if (!asset || asset.enabled === false) {
-      return null;
-    }
+    this.#assertAlive();
 
     const context = normalizeContext(
       suppliedContext
     );
+
+    const asset = this.#getAsset(assetId);
+
+    if (!asset || asset.enabled === false) {
+      return null;
+    }
 
     for (const variant of this.#matchingVariants(
       asset,
@@ -1578,6 +1992,8 @@ export class MediaSelector {
         variant,
         context
       );
+
+      this.#assertAlive();
 
       if (source) {
         return {
@@ -1597,7 +2013,18 @@ export class MediaSelector {
   #getSlotPlacements(slotId, context) {
     const slot = this.registry.getSlot(slotId);
 
-    if (!slot || slot.enabled === false) {
+    if (isThenable(slot)) {
+      throw new TypeError(
+        "registry.getSlot() must be synchronous."
+      );
+    }
+
+    if (
+      !slot ||
+      typeof slot !== "object" ||
+      Array.isArray(slot) ||
+      slot.enabled === false
+    ) {
       return {
         slot: null,
         placements: []
@@ -1614,20 +2041,26 @@ export class MediaSelector {
     const rawPlacements =
       this.registry.getPlacementsForSlot(slotId);
 
-    if (
-      rawPlacements &&
-      typeof rawPlacements.then === "function"
-    ) {
+    if (isThenable(rawPlacements)) {
       throw new TypeError(
-        "getPlacementsForSlot() must be synchronous. " +
-        "The current registry API returns placements synchronously."
+        "registry.getPlacementsForSlot() must be synchronous."
       );
     }
 
-    const placements = Array.from(
-      rawPlacements || []
-    ).filter(placement =>
+    if (
+      rawPlacements !== null &&
+      rawPlacements !== undefined &&
+      !Array.isArray(rawPlacements)
+    ) {
+      throw new TypeError(
+        "registry.getPlacementsForSlot() must return an array."
+      );
+    }
+
+    const placements = (rawPlacements || []).filter(placement =>
       placement &&
+      typeof placement === "object" &&
+      !Array.isArray(placement) &&
       placement.enabled !== false &&
       matchesConditions(
         placement.conditions,
@@ -1647,6 +2080,8 @@ export class MediaSelector {
     slotId,
     suppliedContext = {}
   ) {
+    this.#assertAlive();
+
     const context = normalizeContext(
       suppliedContext
     );
@@ -1692,6 +2127,8 @@ export class MediaSelector {
     slotId,
     suppliedContext = {}
   ) {
+    this.#assertAlive();
+
     const context = normalizeContext(
       suppliedContext
     );
@@ -1711,6 +2148,8 @@ export class MediaSelector {
           context
         );
 
+        this.#assertAlive();
+
         if (!selected) {
           return null;
         }
@@ -1728,6 +2167,8 @@ export class MediaSelector {
       })
     );
 
+    this.#assertAlive();
+
     return results
       .filter(Boolean)
       .sort(comparePlacements);
@@ -1736,12 +2177,18 @@ export class MediaSelector {
   /* ---------- cache management ---------- */
 
   clearProbeCache() {
-    this._probeCache.clear();
+    if (this._probeCache) {
+      this._probeCache.clear();
+    }
   }
 
   destroy() {
-    this.clearProbeCache();
+    if (this._destroyed) {
+      return;
+    }
 
+    this._destroyed = true;
+    this.clearProbeCache();
     this.registry = null;
     this.detector = null;
   }
