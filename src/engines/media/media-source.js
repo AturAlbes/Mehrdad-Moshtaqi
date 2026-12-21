@@ -2,7 +2,7 @@
 /*
  * Mehrdad Moshtaqi Website
  * Media Source
- * Version: 1.3.0
+ * Version: 1.3.1
  *
  * Resolves, validates and prepares media sources.
  * Does not autoplay or download media by itself.
@@ -125,6 +125,41 @@ const revokeIfBlobUrl = (value) => {
       // Ignore revoke errors during cleanup.
     }
   }
+};
+
+const MIME_PATTERN =
+  /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*(\s*;.*)?$/;
+
+/*
+ * Returns the MIME type to put in a <source type="..."> attribute,
+ * or "" if the source has none.
+ * - mimeType / mime is used first
+ * - `type` is used only if it really is a MIME type ("audio/mpeg"),
+ *   never if it is just a media kind ("audio")
+ * - codecs are added when given separately
+ */
+const getSourceMimeType = (source) => {
+  const mime = cleanString(
+    source.mimeType || source.mime
+  ).toLowerCase();
+
+  const declared = cleanString(source.type).toLowerCase();
+
+  const base = MIME_PATTERN.test(mime)
+    ? mime
+    : MIME_PATTERN.test(declared)
+      ? declared
+      : "";
+
+  if (!base) {
+    return "";
+  }
+
+  const codecs = cleanString(source.codecs);
+
+  return codecs && !/codecs\s*=/i.test(base)
+    ? `${base}; codecs="${codecs}"`
+    : base;
 };
 
 export class MediaSourceHelper {
@@ -553,8 +588,13 @@ export class MediaSourceHelper {
       element.src = this.resolve(source.src);
     }
 
-    if (source.type) {
-      element.type = cleanString(source.type);
+    // The type attribute must be a MIME type such as "audio/mpeg".
+    // Registry sources keep the media kind ("audio") in `type`, so the
+    // MIME type is read from mimeType first.
+    const mimeType = getSourceMimeType(source);
+
+    if (mimeType) {
+      element.type = mimeType;
     }
 
     if (source.media) {
