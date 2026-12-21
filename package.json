@@ -1,1 +1,14 @@
 
+{
+  "name": "mehrdad-moshtaqi",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test:media": "node --test tests/unit/media-engine.test.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}
+
