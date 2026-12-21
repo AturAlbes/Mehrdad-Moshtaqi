@@ -1,150 +1,915 @@
-
-
 {
   "schemaVersion": 2,
-
   "slots": [
     {
       "id": "home.hero",
       "page": "home",
       "region": "hero",
-      "accepts": ["*"],
+      "accepts": [
+        "*"
+      ],
+      "composition": "free",
+      "enabled": true
+    },
+    {
+      "id": "home.footer",
+      "page": "home",
+      "region": "footer",
+      "accepts": [
+        "*"
+      ],
+      "composition": "free",
+      "enabled": true
+    },
+    {
+      "id": "about.hero",
+      "page": "about",
+      "region": "hero",
+      "accepts": [
+        "*"
+      ],
+      "composition": "free",
+      "enabled": true
+    },
+    {
+      "id": "gallery.main",
+      "page": "gallery",
+      "region": "main",
+      "accepts": [
+        "*"
+      ],
+      "composition": "stack",
+      "enabled": true
+    },
+    {
+      "id": "global.ambient",
+      "page": "global",
+      "region": "ambient",
+      "accepts": [
+        "*"
+      ],
       "composition": "free",
       "enabled": true
     }
   ],
-
   "assets": [
     {
       "id": "home-hero-image",
       "type": "image",
       "category": "visual",
-      "description": "تصویر اصلی صفحه خانه",
-      "priority": 100,
       "variants": [
+        {
+          "id": "spring-day",
+          "conditions": {
+            "season": "spring",
+            "dayNight": "day"
+          },
+          "sources": [
+            {
+              "id": "home-hero-image-spring-day-avif",
+              "src": "/media/images/spring/day/hero.avif",
+              "mimeType": "image/avif"
+            },
+            {
+              "id": "home-hero-image-spring-day-webp",
+              "src": "/media/images/spring/day/hero.webp",
+              "mimeType": "image/webp"
+            },
+            {
+              "id": "home-hero-image-spring-day-jpeg",
+              "src": "/media/images/spring/day/hero.jpg",
+              "mimeType": "image/jpeg"
+            }
+          ]
+        },
+        {
+          "id": "spring-night",
+          "conditions": {
+            "season": "spring",
+            "dayNight": "night"
+          },
+          "sources": [
+            {
+              "id": "home-hero-image-spring-night-avif",
+              "src": "/media/images/spring/night/hero.avif",
+              "mimeType": "image/avif"
+            },
+            {
+              "id": "home-hero-image-spring-night-webp",
+              "src": "/media/images/spring/night/hero.webp",
+              "mimeType": "image/webp"
+            },
+            {
+              "id": "home-hero-image-spring-night-jpeg",
+              "src": "/media/images/spring/night/hero.jpg",
+              "mimeType": "image/jpeg"
+            }
+          ]
+        },
+        {
+          "id": "summer-day",
+          "conditions": {
+            "season": "summer",
+            "dayNight": "day"
+          },
+          "sources": [
+            {
+              "id": "home-hero-image-summer-day-avif",
+              "src": "/media/images/summer/day/hero.avif",
+              "mimeType": "image/avif"
+            },
+            {
+              "id": "home-hero-image-summer-day-webp",
+              "src": "/media/images/summer/day/hero.webp",
+              "mimeType": "image/webp"
+            },
+            {
+              "id": "home-hero-image-summer-day-jpeg",
+              "src": "/media/images/summer/day/hero.jpg",
+              "mimeType": "image/jpeg"
+            }
+          ]
+        },
+        {
+          "id": "summer-night",
+          "conditions": {
+            "season": "summer",
+            "dayNight": "night"
+          },
+          "sources": [
+            {
+              "id": "home-hero-image-summer-night-avif",
+              "src": "/media/images/summer/night/hero.avif",
+              "mimeType": "image/avif"
+            },
+            {
+              "id": "home-hero-image-summer-night-webp",
+              "src": "/media/images/summer/night/hero.webp",
+              "mimeType": "image/webp"
+            },
+            {
+              "id": "home-hero-image-summer-night-jpeg",
+              "src": "/media/images/summer/night/hero.jpg",
+              "mimeType": "image/jpeg"
+            }
+          ]
+        },
+        {
+          "id": "autumn-day",
+          "conditions": {
+            "season": "autumn",
+            "dayNight": "day"
+          },
+          "sources": [
+            {
+              "id": "home-hero-image-autumn-day-avif",
+              "src": "/media/images/autumn/day/hero.avif",
+              "mimeType": "image/avif"
+            },
+            {
+              "id": "home-hero-image-autumn-day-webp",
+              "src": "/media/images/autumn/day/hero.webp",
+              "mimeType": "image/webp"
+            },
+            {
+              "id": "home-hero-image-autumn-day-jpeg",
+              "src": "/media/images/autumn/day/hero.jpg",
+              "mimeType": "image/jpeg"
+            }
+          ]
+        },
+        {
+          "id": "autumn-night",
+          "conditions": {
+            "season": "autumn",
+            "dayNight": "night"
+          },
+          "sources": [
+            {
+              "id": "home-hero-image-autumn-night-avif",
+              "src": "/media/images/autumn/night/hero.avif",
+              "mimeType": "image/avif"
+            },
+            {
+              "id": "home-hero-image-autumn-night-webp",
+              "src": "/media/images/autumn/night/hero.webp",
+              "mimeType": "image/webp"
+            },
+            {
+              "id": "home-hero-image-autumn-night-jpeg",
+              "src": "/media/images/autumn/night/hero.jpg",
+              "mimeType": "image/jpeg"
+            }
+          ]
+        },
+        {
+          "id": "winter-day",
+          "conditions": {
+            "season": "winter",
+            "dayNight": "day"
+          },
+          "sources": [
+            {
+              "id": "home-hero-image-winter-day-avif",
+              "src": "/media/images/winter/day/hero.avif",
+              "mimeType": "image/avif"
+            },
+            {
+              "id": "home-hero-image-winter-day-webp",
+              "src": "/media/images/winter/day/hero.webp",
+              "mimeType": "image/webp"
+            },
+            {
+              "id": "home-hero-image-winter-day-jpeg",
+              "src": "/media/images/winter/day/hero.jpg",
+              "mimeType": "image/jpeg"
+            }
+          ]
+        },
+        {
+          "id": "winter-night",
+          "conditions": {
+            "season": "winter",
+            "dayNight": "night"
+          },
+          "sources": [
+            {
+              "id": "home-hero-image-winter-night-avif",
+              "src": "/media/images/winter/night/hero.avif",
+              "mimeType": "image/avif"
+            },
+            {
+              "id": "home-hero-image-winter-night-webp",
+              "src": "/media/images/winter/night/hero.webp",
+              "mimeType": "image/webp"
+            },
+            {
+              "id": "home-hero-image-winter-night-jpeg",
+              "src": "/media/images/winter/night/hero.jpg",
+              "mimeType": "image/jpeg"
+            }
+          ]
+        },
         {
           "id": "default",
           "conditions": {},
           "sources": [
             {
-              "id": "hero-avif",
+              "id": "home-hero-image-fallback-avif",
               "src": "/media/images/spring/day/hero.avif",
-              "mimeType": "image/avif",
-              "width": 1920,
-              "height": 1080,
-              "quality": 85,
-              "priority": 100
+              "mimeType": "image/avif"
             },
             {
-              "id": "hero-webp",
+              "id": "home-hero-image-fallback-webp",
               "src": "/media/images/spring/day/hero.webp",
-              "mimeType": "image/webp",
-              "width": 1920,
-              "height": 1080,
-              "quality": 85,
-              "priority": 90
+              "mimeType": "image/webp"
             },
             {
-              "id": "hero-jpeg",
+              "id": "home-hero-image-fallback-jpeg",
               "src": "/media/images/spring/day/hero.jpg",
-              "mimeType": "image/jpeg",
-              "width": 1920,
-              "height": 1080,
-              "quality": 85,
-              "priority": 80
+              "mimeType": "image/jpeg"
             }
           ]
         }
       ]
     },
-
     {
       "id": "home-hero-video",
       "type": "video",
       "category": "visual",
-      "description": "ویدیوی اصلی صفحه خانه",
-      "priority": 90,
       "variants": [
+        {
+          "id": "spring-day",
+          "conditions": {
+            "season": "spring",
+            "dayNight": "day"
+          },
+          "sources": [
+            {
+              "id": "home-hero-video-spring-day-webm",
+              "src": "/media/videos/spring/day/hero.webm",
+              "mimeType": "video/webm"
+            },
+            {
+              "id": "home-hero-video-spring-day-mp4",
+              "src": "/media/videos/spring/day/hero.mp4",
+              "mimeType": "video/mp4"
+            }
+          ]
+        },
+        {
+          "id": "spring-night",
+          "conditions": {
+            "season": "spring",
+            "dayNight": "night"
+          },
+          "sources": [
+            {
+              "id": "home-hero-video-spring-night-webm",
+              "src": "/media/videos/spring/night/hero.webm",
+              "mimeType": "video/webm"
+            },
+            {
+              "id": "home-hero-video-spring-night-mp4",
+              "src": "/media/videos/spring/night/hero.mp4",
+              "mimeType": "video/mp4"
+            }
+          ]
+        },
+        {
+          "id": "summer-day",
+          "conditions": {
+            "season": "summer",
+            "dayNight": "day"
+          },
+          "sources": [
+            {
+              "id": "home-hero-video-summer-day-webm",
+              "src": "/media/videos/summer/day/hero.webm",
+              "mimeType": "video/webm"
+            },
+            {
+              "id": "home-hero-video-summer-day-mp4",
+              "src": "/media/videos/summer/day/hero.mp4",
+              "mimeType": "video/mp4"
+            }
+          ]
+        },
+        {
+          "id": "summer-night",
+          "conditions": {
+            "season": "summer",
+            "dayNight": "night"
+          },
+          "sources": [
+            {
+              "id": "home-hero-video-summer-night-webm",
+              "src": "/media/videos/summer/night/hero.webm",
+              "mimeType": "video/webm"
+            },
+            {
+              "id": "home-hero-video-summer-night-mp4",
+              "src": "/media/videos/summer/night/hero.mp4",
+              "mimeType": "video/mp4"
+            }
+          ]
+        },
+        {
+          "id": "autumn-day",
+          "conditions": {
+            "season": "autumn",
+            "dayNight": "day"
+          },
+          "sources": [
+            {
+              "id": "home-hero-video-autumn-day-webm",
+              "src": "/media/videos/autumn/day/hero.webm",
+              "mimeType": "video/webm"
+            },
+            {
+              "id": "home-hero-video-autumn-day-mp4",
+              "src": "/media/videos/autumn/day/hero.mp4",
+              "mimeType": "video/mp4"
+            }
+          ]
+        },
+        {
+          "id": "autumn-night",
+          "conditions": {
+            "season": "autumn",
+            "dayNight": "night"
+          },
+          "sources": [
+            {
+              "id": "home-hero-video-autumn-night-webm",
+              "src": "/media/videos/autumn/night/hero.webm",
+              "mimeType": "video/webm"
+            },
+            {
+              "id": "home-hero-video-autumn-night-mp4",
+              "src": "/media/videos/autumn/night/hero.mp4",
+              "mimeType": "video/mp4"
+            }
+          ]
+        },
+        {
+          "id": "winter-day",
+          "conditions": {
+            "season": "winter",
+            "dayNight": "day"
+          },
+          "sources": [
+            {
+              "id": "home-hero-video-winter-day-webm",
+              "src": "/media/videos/winter/day/hero.webm",
+              "mimeType": "video/webm"
+            },
+            {
+              "id": "home-hero-video-winter-day-mp4",
+              "src": "/media/videos/winter/day/hero.mp4",
+              "mimeType": "video/mp4"
+            }
+          ]
+        },
+        {
+          "id": "winter-night",
+          "conditions": {
+            "season": "winter",
+            "dayNight": "night"
+          },
+          "sources": [
+            {
+              "id": "home-hero-video-winter-night-webm",
+              "src": "/media/videos/winter/night/hero.webm",
+              "mimeType": "video/webm"
+            },
+            {
+              "id": "home-hero-video-winter-night-mp4",
+              "src": "/media/videos/winter/night/hero.mp4",
+              "mimeType": "video/mp4"
+            }
+          ]
+        },
         {
           "id": "default",
           "conditions": {},
           "sources": [
             {
-              "id": "hero-video-webm",
+              "id": "home-hero-video-fallback-webm",
               "src": "/media/videos/spring/day/hero.webm",
-              "mimeType": "video/webm",
-              "priority": 100
+              "mimeType": "video/webm"
             },
             {
-              "id": "hero-video-mp4",
+              "id": "home-hero-video-fallback-mp4",
               "src": "/media/videos/spring/day/hero.mp4",
-              "mimeType": "video/mp4",
-              "priority": 90
+              "mimeType": "video/mp4"
             }
           ]
         }
       ]
     },
-
     {
       "id": "home-hero-music",
       "type": "audio",
       "category": "music",
-      "description": "موسیقی صفحه خانه",
-      "priority": 80,
       "variants": [
+        {
+          "id": "spring-day",
+          "conditions": {
+            "season": "spring",
+            "dayNight": "day"
+          },
+          "sources": [
+            {
+              "id": "home-hero-music-spring-day-opus",
+              "src": "/media/music/spring/day/music.opus",
+              "mimeType": "audio/ogg; codecs=opus"
+            },
+            {
+              "id": "home-hero-music-spring-day-mp3",
+              "src": "/media/music/spring/day/music.mp3",
+              "mimeType": "audio/mpeg"
+            }
+          ]
+        },
+        {
+          "id": "spring-night",
+          "conditions": {
+            "season": "spring",
+            "dayNight": "night"
+          },
+          "sources": [
+            {
+              "id": "home-hero-music-spring-night-opus",
+              "src": "/media/music/spring/night/music.opus",
+              "mimeType": "audio/ogg; codecs=opus"
+            },
+            {
+              "id": "home-hero-music-spring-night-mp3",
+              "src": "/media/music/spring/night/music.mp3",
+              "mimeType": "audio/mpeg"
+            }
+          ]
+        },
+        {
+          "id": "summer-day",
+          "conditions": {
+            "season": "summer",
+            "dayNight": "day"
+          },
+          "sources": [
+            {
+              "id": "home-hero-music-summer-day-opus",
+              "src": "/media/music/summer/day/music.opus",
+              "mimeType": "audio/ogg; codecs=opus"
+            },
+            {
+              "id": "home-hero-music-summer-day-mp3",
+              "src": "/media/music/summer/day/music.mp3",
+              "mimeType": "audio/mpeg"
+            }
+          ]
+        },
+        {
+          "id": "summer-night",
+          "conditions": {
+            "season": "summer",
+            "dayNight": "night"
+          },
+          "sources": [
+            {
+              "id": "home-hero-music-summer-night-opus",
+              "src": "/media/music/summer/night/music.opus",
+              "mimeType": "audio/ogg; codecs=opus"
+            },
+            {
+              "id": "home-hero-music-summer-night-mp3",
+              "src": "/media/music/summer/night/music.mp3",
+              "mimeType": "audio/mpeg"
+            }
+          ]
+        },
+        {
+          "id": "autumn-day",
+          "conditions": {
+            "season": "autumn",
+            "dayNight": "day"
+          },
+          "sources": [
+            {
+              "id": "home-hero-music-autumn-day-opus",
+              "src": "/media/music/autumn/day/music.opus",
+              "mimeType": "audio/ogg; codecs=opus"
+            },
+            {
+              "id": "home-hero-music-autumn-day-mp3",
+              "src": "/media/music/autumn/day/music.mp3",
+              "mimeType": "audio/mpeg"
+            }
+          ]
+        },
+        {
+          "id": "autumn-night",
+          "conditions": {
+            "season": "autumn",
+            "dayNight": "night"
+          },
+          "sources": [
+            {
+              "id": "home-hero-music-autumn-night-opus",
+              "src": "/media/music/autumn/night/music.opus",
+              "mimeType": "audio/ogg; codecs=opus"
+            },
+            {
+              "id": "home-hero-music-autumn-night-mp3",
+              "src": "/media/music/autumn/night/music.mp3",
+              "mimeType": "audio/mpeg"
+            }
+          ]
+        },
+        {
+          "id": "winter-day",
+          "conditions": {
+            "season": "winter",
+            "dayNight": "day"
+          },
+          "sources": [
+            {
+              "id": "home-hero-music-winter-day-opus",
+              "src": "/media/music/winter/day/music.opus",
+              "mimeType": "audio/ogg; codecs=opus"
+            },
+            {
+              "id": "home-hero-music-winter-day-mp3",
+              "src": "/media/music/winter/day/music.mp3",
+              "mimeType": "audio/mpeg"
+            }
+          ]
+        },
+        {
+          "id": "winter-night",
+          "conditions": {
+            "season": "winter",
+            "dayNight": "night"
+          },
+          "sources": [
+            {
+              "id": "home-hero-music-winter-night-opus",
+              "src": "/media/music/winter/night/music.opus",
+              "mimeType": "audio/ogg; codecs=opus"
+            },
+            {
+              "id": "home-hero-music-winter-night-mp3",
+              "src": "/media/music/winter/night/music.mp3",
+              "mimeType": "audio/mpeg"
+            }
+          ]
+        },
         {
           "id": "default",
           "conditions": {},
           "sources": [
             {
-              "id": "hero-music-opus",
+              "id": "home-hero-music-fallback-opus",
               "src": "/media/music/spring/day/music.opus",
-              "mimeType": "audio/ogg; codecs=opus",
-              "bitrate": 128000,
-              "priority": 100
+              "mimeType": "audio/ogg; codecs=opus"
             },
             {
-              "id": "hero-music-mp3",
+              "id": "home-hero-music-fallback-mp3",
               "src": "/media/music/spring/day/music.mp3",
-              "mimeType": "audio/mpeg",
-              "bitrate": 128000,
-              "priority": 90
+              "mimeType": "audio/mpeg"
             }
           ]
         }
       ]
     },
-
     {
       "id": "home-hero-ambience",
       "type": "audio",
       "category": "ambience",
-      "description": "صدای محیط صفحه خانه",
-      "priority": 70,
       "variants": [
+        {
+          "id": "spring-day",
+          "conditions": {
+            "season": "spring",
+            "dayNight": "day"
+          },
+          "sources": [
+            {
+              "id": "home-hero-ambience-spring-day-ogg",
+              "src": "/media/sounds/spring/day/ambience.ogg",
+              "mimeType": "audio/ogg"
+            },
+            {
+              "id": "home-hero-ambience-spring-day-mp3",
+              "src": "/media/sounds/spring/day/ambience.mp3",
+              "mimeType": "audio/mpeg"
+            }
+          ]
+        },
+        {
+          "id": "spring-night",
+          "conditions": {
+            "season": "spring",
+            "dayNight": "night"
+          },
+          "sources": [
+            {
+              "id": "home-hero-ambience-spring-night-ogg",
+              "src": "/media/sounds/spring/night/ambience.ogg",
+              "mimeType": "audio/ogg"
+            },
+            {
+              "id": "home-hero-ambience-spring-night-mp3",
+              "src": "/media/sounds/spring/night/ambience.mp3",
+              "mimeType": "audio/mpeg"
+            }
+          ]
+        },
+        {
+          "id": "summer-day",
+          "conditions": {
+            "season": "summer",
+            "dayNight": "day"
+          },
+          "sources": [
+            {
+              "id": "home-hero-ambience-summer-day-ogg",
+              "src": "/media/sounds/summer/day/ambience.ogg",
+              "mimeType": "audio/ogg"
+            },
+            {
+              "id": "home-hero-ambience-summer-day-mp3",
+              "src": "/media/sounds/summer/day/ambience.mp3",
+              "mimeType": "audio/mpeg"
+            }
+          ]
+        },
+        {
+          "id": "summer-night",
+          "conditions": {
+            "season": "summer",
+            "dayNight": "night"
+          },
+          "sources": [
+            {
+              "id": "home-hero-ambience-summer-night-ogg",
+              "src": "/media/sounds/summer/night/ambience.ogg",
+              "mimeType": "audio/ogg"
+            },
+            {
+              "id": "home-hero-ambience-summer-night-mp3",
+              "src": "/media/sounds/summer/night/ambience.mp3",
+              "mimeType": "audio/mpeg"
+            }
+          ]
+        },
+        {
+          "id": "autumn-day",
+          "conditions": {
+            "season": "autumn",
+            "dayNight": "day"
+          },
+          "sources": [
+            {
+              "id": "home-hero-ambience-autumn-day-ogg",
+              "src": "/media/sounds/autumn/day/ambience.ogg",
+              "mimeType": "audio/ogg"
+            },
+            {
+              "id": "home-hero-ambience-autumn-day-mp3",
+              "src": "/media/sounds/autumn/day/ambience.mp3",
+              "mimeType": "audio/mpeg"
+            }
+          ]
+        },
+        {
+          "id": "autumn-night",
+          "conditions": {
+            "season": "autumn",
+            "dayNight": "night"
+          },
+          "sources": [
+            {
+              "id": "home-hero-ambience-autumn-night-ogg",
+              "src": "/media/sounds/autumn/night/ambience.ogg",
+              "mimeType": "audio/ogg"
+            },
+            {
+              "id": "home-hero-ambience-autumn-night-mp3",
+              "src": "/media/sounds/autumn/night/ambience.mp3",
+              "mimeType": "audio/mpeg"
+            }
+          ]
+        },
+        {
+          "id": "winter-day",
+          "conditions": {
+            "season": "winter",
+            "dayNight": "day"
+          },
+          "sources": [
+            {
+              "id": "home-hero-ambience-winter-day-ogg",
+              "src": "/media/sounds/winter/day/ambience.ogg",
+              "mimeType": "audio/ogg"
+            },
+            {
+              "id": "home-hero-ambience-winter-day-mp3",
+              "src": "/media/sounds/winter/day/ambience.mp3",
+              "mimeType": "audio/mpeg"
+            }
+          ]
+        },
+        {
+          "id": "winter-night",
+          "conditions": {
+            "season": "winter",
+            "dayNight": "night"
+          },
+          "sources": [
+            {
+              "id": "home-hero-ambience-winter-night-ogg",
+              "src": "/media/sounds/winter/night/ambience.ogg",
+              "mimeType": "audio/ogg"
+            },
+            {
+              "id": "home-hero-ambience-winter-night-mp3",
+              "src": "/media/sounds/winter/night/ambience.mp3",
+              "mimeType": "audio/mpeg"
+            }
+          ]
+        },
         {
           "id": "default",
           "conditions": {},
           "sources": [
             {
-              "id": "hero-ambience-ogg",
+              "id": "home-hero-ambience-fallback-ogg",
               "src": "/media/sounds/spring/day/ambience.ogg",
-              "mimeType": "audio/ogg",
-              "priority": 100
+              "mimeType": "audio/ogg"
             },
             {
-              "id": "hero-ambience-mp3",
+              "id": "home-hero-ambience-fallback-mp3",
               "src": "/media/sounds/spring/day/ambience.mp3",
-              "mimeType": "audio/mpeg",
-              "priority": 90
+              "mimeType": "audio/mpeg"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "about-hero-image",
+      "type": "image",
+      "category": "visual",
+      "variants": [
+        {
+          "id": "spring-day",
+          "conditions": {
+            "season": "spring",
+            "dayNight": "day"
+          },
+          "sources": [
+            {
+              "id": "about-hero-spring-day-avif",
+              "src": "/media/images/spring/day/about-hero.avif",
+              "mimeType": "image/avif"
+            },
+            {
+              "id": "about-hero-spring-day-webp",
+              "src": "/media/images/spring/day/about-hero.webp",
+              "mimeType": "image/webp"
+            },
+            {
+              "id": "about-hero-spring-day-jpg",
+              "src": "/media/images/spring/day/about-hero.jpg",
+              "mimeType": "image/jpeg"
+            }
+          ]
+        },
+        {
+          "id": "default",
+          "conditions": {},
+          "sources": [
+            {
+              "id": "about-hero-default-avif",
+              "src": "/media/images/spring/day/about-hero.avif",
+              "mimeType": "image/avif"
+            },
+            {
+              "id": "about-hero-default-webp",
+              "src": "/media/images/spring/day/about-hero.webp",
+              "mimeType": "image/webp"
+            },
+            {
+              "id": "about-hero-default-jpg",
+              "src": "/media/images/spring/day/about-hero.jpg",
+              "mimeType": "image/jpeg"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "shared-ambience",
+      "type": "audio",
+      "category": "ambience",
+      "variants": [
+        {
+          "id": "day",
+          "conditions": {
+            "dayNight": "day"
+          },
+          "sources": [
+            {
+              "id": "shared-ambience-day-ogg",
+              "src": "/media/sounds/spring/day/shared-ambience.ogg",
+              "mimeType": "audio/ogg"
+            },
+            {
+              "id": "shared-ambience-day-mp3",
+              "src": "/media/sounds/spring/day/shared-ambience.mp3",
+              "mimeType": "audio/mpeg"
+            }
+          ]
+        },
+        {
+          "id": "night",
+          "conditions": {
+            "dayNight": "night"
+          },
+          "sources": [
+            {
+              "id": "shared-ambience-night-ogg",
+              "src": "/media/sounds/spring/night/shared-ambience.ogg",
+              "mimeType": "audio/ogg"
+            },
+            {
+              "id": "shared-ambience-night-mp3",
+              "src": "/media/sounds/spring/night/shared-ambience.mp3",
+              "mimeType": "audio/mpeg"
+            }
+          ]
+        },
+        {
+          "id": "default",
+          "conditions": {},
+          "sources": [
+            {
+              "id": "shared-ambience-default-ogg",
+              "src": "/media/sounds/spring/day/shared-ambience.ogg",
+              "mimeType": "audio/ogg"
+            },
+            {
+              "id": "shared-ambience-default-mp3",
+              "src": "/media/sounds/spring/day/shared-ambience.mp3",
+              "mimeType": "audio/mpeg"
             }
           ]
         }
       ]
     }
   ],
-
   "placements": [
     {
       "id": "home-hero-image-placement",
@@ -203,6 +968,90 @@
         "preload": "none",
         "loop": true,
         "startPolicy": "user-activation"
+      }
+    },
+    {
+      "id": "home-footer-image-reuse",
+      "assetId": "home-hero-image",
+      "slotId": "home.footer",
+      "enabled": true,
+      "order": 1,
+      "role": "background",
+      "conditions": {},
+      "behavior": {
+        "mode": "overlay",
+        "preload": "none"
+      }
+    },
+    {
+      "id": "home-footer-ambience-reuse",
+      "assetId": "home-hero-ambience",
+      "slotId": "home.footer",
+      "enabled": true,
+      "order": 2,
+      "role": "ambient",
+      "conditions": {},
+      "behavior": {
+        "mode": "parallel",
+        "preload": "none",
+        "loop": true,
+        "startPolicy": "user-activation"
+      }
+    },
+    {
+      "id": "about-hero-image-placement",
+      "assetId": "about-hero-image",
+      "slotId": "about.hero",
+      "enabled": true,
+      "order": 1,
+      "role": "background",
+      "conditions": {},
+      "behavior": {
+        "mode": "overlay",
+        "preload": "eager"
+      }
+    },
+    {
+      "id": "about-hero-ambience-reuse",
+      "assetId": "home-hero-ambience",
+      "slotId": "about.hero",
+      "enabled": true,
+      "order": 2,
+      "role": "ambient",
+      "conditions": {},
+      "behavior": {
+        "mode": "parallel",
+        "preload": "none",
+        "loop": true,
+        "startPolicy": "user-activation"
+      }
+    },
+    {
+      "id": "global-ambient-placement",
+      "assetId": "shared-ambience",
+      "slotId": "global.ambient",
+      "enabled": true,
+      "order": 1,
+      "role": "ambient",
+      "conditions": {},
+      "behavior": {
+        "mode": "parallel",
+        "preload": "none",
+        "loop": true,
+        "startPolicy": "user-activation"
+      }
+    },
+    {
+      "id": "gallery-main-image-reuse",
+      "assetId": "home-hero-image",
+      "slotId": "gallery.main",
+      "enabled": true,
+      "order": 1,
+      "role": "content",
+      "conditions": {},
+      "behavior": {
+        "mode": "independent",
+        "preload": "none"
       }
     }
   ]
