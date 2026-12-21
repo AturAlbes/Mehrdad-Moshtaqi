@@ -3,15 +3,18 @@
 /*
  * Mehrdad Moshtaqi Website
  * Media Format Detector
- * Version: 1.1.0
+ * Version: 1.2.0
  *
- * Detects media formats and browser-native playback capability.
- * It does not download media files.
+ * Identifies media formats and checks browser-native capabilities.
  *
  * Capability results:
- * true  = browser support confirmed
- * false = browser support rejected
- * null  = capability could not be determined
+ * true  = support confirmed by a browser capability API
+ * false = support rejected by a browser capability API
+ * null  = capability is unknown or cannot be checked
+ *
+ * Important:
+ * A known format is not necessarily supported by the browser.
+ * A browser capability hint is not a guarantee that a file will play.
  */
 
 const FORMAT_DEFINITIONS = {
@@ -33,7 +36,11 @@ const FORMAT_DEFINITIONS = {
   heif: { kind: "image", mimeType: "image/heif", rank: 35 },
 
   // Audio
-  opus: { kind: "audio", mimeType: "audio/ogg; codecs=opus", rank: 100 },
+  opus: {
+    kind: "audio",
+    mimeType: "audio/ogg; codecs=opus",
+    rank: 100
+  },
   oga: { kind: "audio", mimeType: "audio/ogg", rank: 85 },
   ogg: { kind: "audio", mimeType: "audio/ogg", rank: 85 },
   mp3: { kind: "audio", mimeType: "audio/mpeg", rank: 90 },
@@ -71,7 +78,7 @@ const FORMAT_DEFINITIONS = {
   mts: { kind: "video", mimeType: "video/mp2t", rank: 30 },
   "3g2": { kind: "video", mimeType: "video/3gpp2", rank: 20 },
 
-  // Streaming
+  // Streaming containers
   m3u8: {
     kind: "stream",
     mimeType: "application/vnd.apple.mpegurl",
@@ -100,14 +107,23 @@ const BASELINE_IMAGE_MIME_TYPES = new Set([
   "image/x-icon"
 ]);
 
+const HLS_MIME_TYPES = new Set([
+  "application/vnd.apple.mpegurl",
+  "application/x-mpegurl"
+]);
+
+const DASH_MIME_TYPES = new Set([
+  "application/dash+xml"
+]);
+
 function cleanMimeType(value) {
-  return String(value || "")
-    .trim()
-    .toLowerCase();
+  return String(value || "").trim().toLowerCase();
 }
 
 function getMimeEssence(value) {
-  return cleanMimeType(value).split(";")[0].trim();
+  return cleanMimeType(value)
+    .split(";")[0]
+    .trim();
 }
 
 function getExtension(value) {
@@ -140,13 +156,20 @@ function getExtension(value) {
 }
 
 function normalizeKind(value) {
-  const kind = String(value || "").trim().toLowerCase();
+  const kind = String(value || "")
+    .trim()
+    .toLowerCase();
 
   if (kind === "application") {
     return "stream";
   }
 
-  return ["image", "audio", "video", "stream"].includes(kind)
+  return [
+    "image",
+    "audio",
+    "video",
+    "stream"
+  ].includes(kind)
     ? kind
     : null;
 }
@@ -165,6 +188,19 @@ function buildCodecMimeType(mimeType, codecs) {
   return `${mime}; codecs="${String(codecs).trim()}"`;
 }
 
+function getMimeKind(mimeType) {
+  const essence = getMimeEssence(mimeType);
+  const majorType = essence.split("/")[0];
+
+  return MIME_TO_KIND[majorType] || null;
+}
+
+function isValidOverride(value) {
+  return value === true ||
+    value === false ||
+    value === null;
+}
+
 export class MediaDetector {
   constructor(options = {}) {
     this.options = { ...options };
@@ -172,13 +208,42 @@ export class MediaDetector {
     this.audioElement = null;
     this.videoElement = null;
 
-    this.imageSupportOverrides = new Map(
-      Object.entries(options.imageSupport || {})
-        .map(([mime, supported]) => [
-          getMimeEssence(mime),
-          supported === true
-        ])
-    );
+    this.imageSupportOverrides = new Map();
+
+    const overrides = options.imageSupport || {};
+
+    if (
+      overrides === null ||
+      typeof overrides !== "object" ||
+      Array.isArray(overrides)
+    ) {
+      throw new TypeError(
+        "imageSupport must be an object."
+      );
+    }
+
+    for (const [mime, supported] of Object.entries(overrides)) {
+      const essence = getMimeEssence(mime);
+
+      if (!essence.startsWith("image/")) {
+        throw new TypeError(
+          `Invalid image MIME type in imageSupport: ${mime}`
+        );
+      }
+
+      if (!isValidOverride(supported)) {
+        throw new TypeError(
+          `Image support override for "${mime}" must be true, false or null.`
+        );
+      }
+
+      if (supported !== null) {
+        this.imageSupportOverrides.set(
+          essence,
+          supported
+        );
+      }
+    }
   }
 
   getFormat(source) {
@@ -187,28 +252,52 @@ export class MediaDetector {
       : (source || {});
 
     const extension = String(
-      value.extension || getExtension(value.src || value.url)
+      value.extension ||
+      getExtension(value.src || value.url)
     ).trim().toLowerCase();
 
-    const definition = FORMAT_DEFINITIONS[extension] || null;
+    const definition =
+      FORMAT_DEFINITIONS[extension] || null;
 
     const suppliedMime = cleanMimeType(
       value.mimeType || value.mime || ""
     );
 
-    const mimeType = suppliedMime || definition?.mimeType || null;
+    const mimeType =
+      suppliedMime ||
+      definition?.mimeType ||
+      null;
 
     const mimeKind = mimeType
-      ? MIME_TO_KIND[getMimeEssence(mimeType).split("/")[0]]
+      ? getMimeKind(mimeType)
       : null;
 
-    const kind = normalizeKind(
+    const explicitKind = normalizeKind(
       value.kind ||
       value.mediaType ||
-      value.type ||
-      mimeKind ||
-      definition?.kind
+      value.type
     );
+
+    const kind =
+      explicitKind ||
+      mimeKind ||
+      definition?.kind ||
+      null;
+
+    const extensionMimeKind = definition
+      ? definition.kind
+      : null;
+
+    const mimeMatchesExtension =
+      !definition ||
+      !suppliedMime ||
+      getMimeEssence(suppliedMime) ===
+        getMimeEssence(definition.mimeType);
+
+    const kindMatchesMime =
+      !explicitKind ||
+      !mimeKind ||
+      explicitKind === mimeKind;
 
     return {
       extension,
@@ -216,37 +305,62 @@ export class MediaDetector {
       kind,
       rank: definition?.rank ?? 0,
       known: Boolean(definition || mimeType),
-      codecs: String(value.codecs || "").trim() || null
+      codecs: String(value.codecs || "").trim() || null,
+      mimeMatchesExtension,
+      kindMatchesMime,
+      extensionKind: extensionMimeKind
     };
   }
 
   detect(source) {
-    const format = this.getFormat(source);
+    const value = typeof source === "string"
+      ? { src: source }
+      : (source || {});
 
-    const supported = this.canPlaySource({
-      ...(typeof source === "string" ? { src: source } : source),
-      type: format.kind,
-      mimeType: format.mimeType,
-      codecs: format.codecs
-    });
+    const format = this.getFormat(value);
+
+    const mismatch =
+      !format.mimeMatchesExtension ||
+      !format.kindMatchesMime;
+
+    const supported = mismatch
+      ? false
+      : this.canPlaySource({
+          ...value,
+          type: format.kind,
+          mimeType: format.mimeType,
+          codecs: format.codecs
+        });
 
     return {
       ...format,
-      supported
+      supported,
+      valid: !mismatch
     };
   }
 
-  getSupportedFormats(kind = null) {
+  getKnownFormats(kind = null) {
     const normalizedKind = normalizeKind(kind);
 
     return Object.entries(FORMAT_DEFINITIONS)
       .filter(([, item]) =>
-        !normalizedKind || item.kind === normalizedKind
+        !normalizedKind ||
+        item.kind === normalizedKind
       )
       .map(([extension, item]) => ({
         extension,
         ...item
       }));
+  }
+
+  /*
+   * Backward-compatible method.
+   *
+   * This returns the format catalogue, not a list of formats
+   * confirmed to work in the current browser.
+   */
+  getSupportedFormats(kind = null) {
+    return this.getKnownFormats(kind);
   }
 
   getMediaElement(kind) {
@@ -279,6 +393,13 @@ export class MediaDetector {
       : (source || {});
 
     const format = this.getFormat(value);
+
+    if (
+      !format.mimeMatchesExtension ||
+      !format.kindMatchesMime
+    ) {
+      return false;
+    }
 
     const kind = normalizeKind(
       value.type ||
@@ -327,22 +448,41 @@ export class MediaDetector {
       return null;
     }
 
-    const fullType = buildCodecMimeType(mimeType, codecs);
+    const fullType = buildCodecMimeType(
+      mimeType,
+      codecs
+    );
 
     if (!fullType) {
       return null;
     }
 
-    const result = element.canPlayType(fullType);
+    try {
+      const result = element.canPlayType(fullType);
 
-    if (result === "probably" || result === "maybe") {
-      return true;
+      if (
+        result === "probably" ||
+        result === "maybe"
+      ) {
+        return true;
+      }
+
+      return false;
+    } catch {
+      return null;
     }
-
-    return false;
   }
 
   #canPlayNativeStream(mimeType, codecs) {
+    const essence = getMimeEssence(mimeType);
+
+    if (
+      !HLS_MIME_TYPES.has(essence) &&
+      !DASH_MIME_TYPES.has(essence)
+    ) {
+      return false;
+    }
+
     const element = this.getMediaElement("video");
 
     if (
@@ -352,25 +492,23 @@ export class MediaDetector {
       return null;
     }
 
-    if (!mimeType) {
+    const fullType = buildCodecMimeType(
+      mimeType,
+      codecs
+    );
+
+    if (!fullType) {
       return null;
     }
 
-    const essence = getMimeEssence(mimeType);
+    try {
+      const result = element.canPlayType(fullType);
 
-    const isHls = essence === "application/vnd.apple.mpegurl" ||
-      essence === "application/x-mpegurl";
-
-    const isDash = essence === "application/dash+xml";
-
-    if (!isHls && !isDash) {
-      return false;
+      return result === "probably" ||
+        result === "maybe";
+    } catch {
+      return null;
     }
-
-    const fullType = buildCodecMimeType(mimeType, codecs);
-    const result = element.canPlayType(fullType);
-
-    return result === "probably" || result === "maybe";
   }
 
   canDisplayImage(mimeType) {
@@ -389,40 +527,128 @@ export class MediaDetector {
     }
 
     /*
-     * CSS.supports() only validates CSS syntax; it does not prove
-     * that the browser can decode an image format. Therefore modern
-     * image formats remain unknown until a real decoder probe is added.
+     * Do not use CSS.supports() as proof of image decoding.
+     * Modern image formats remain unknown unless an explicit
+     * override or a real decoder capability check is available.
      */
     return null;
+  }
+
+  async probeImageDecoderSupport(mimeType) {
+    const essence = getMimeEssence(mimeType);
+
+    if (!essence.startsWith("image/")) {
+      throw new TypeError(
+        "A valid image MIME type is required."
+      );
+    }
+
+    if (this.imageSupportOverrides.has(essence)) {
+      return this.imageSupportOverrides.get(essence);
+    }
+
+    if (BASELINE_IMAGE_MIME_TYPES.has(essence)) {
+      return true;
+    }
+
+    if (
+      typeof ImageDecoder === "undefined" ||
+      typeof ImageDecoder.isTypeSupported !== "function"
+    ) {
+      return null;
+    }
+
+    try {
+      const supported =
+        await ImageDecoder.isTypeSupported(essence);
+
+      return typeof supported === "boolean"
+        ? supported
+        : null;
+    } catch {
+      return null;
+    }
   }
 
   setImageSupport(mimeType, supported) {
     const essence = getMimeEssence(mimeType);
 
     if (!essence.startsWith("image/")) {
-      throw new TypeError("A valid image MIME type is required.");
+      throw new TypeError(
+        "A valid image MIME type is required."
+      );
     }
 
-    if (typeof supported !== "boolean") {
-      throw new TypeError("Image support must be a boolean.");
+    if (!isValidOverride(supported)) {
+      throw new TypeError(
+        "Image support must be true, false or null."
+      );
     }
 
-    this.imageSupportOverrides.set(essence, supported);
+    if (supported === null) {
+      this.imageSupportOverrides.delete(essence);
+    } else {
+      this.imageSupportOverrides.set(
+        essence,
+        supported
+      );
+    }
 
     return this;
   }
 
+  async getImageCapabilities() {
+    const formats = this.getKnownFormats("image");
+    const results = [];
+
+    for (const format of formats) {
+      const mimeType = getMimeEssence(format.mimeType);
+
+      if (
+        results.some(item => item.mimeType === mimeType)
+      ) {
+        continue;
+      }
+
+      results.push({
+        mimeType,
+        supported: await this.probeImageDecoderSupport(
+          mimeType
+        )
+      });
+    }
+
+    return results;
+  }
+
   getCapabilities() {
-    const formats = this.getSupportedFormats();
+    const formats = this.getKnownFormats();
 
     return {
-      image: formats.filter(item => item.kind === "image"),
-      audio: formats.filter(item => item.kind === "audio"),
-      video: formats.filter(item => item.kind === "video"),
-      streaming: formats.filter(item => item.kind === "stream"),
+      knownFormats: formats,
+
+      image: formats.filter(
+        item => item.kind === "image"
+      ),
+
+      audio: formats.filter(
+        item => item.kind === "audio"
+      ),
+
+      video: formats.filter(
+        item => item.kind === "video"
+      ),
+
+      streaming: formats.filter(
+        item => item.kind === "stream"
+      ),
 
       browserChecksAvailable:
         typeof document !== "undefined",
+
+      imageDecoderAvailable:
+        typeof ImageDecoder !== "undefined" &&
+        typeof ImageDecoder.isTypeSupported === "function",
 
       nativeHls: this.#canPlayNativeStream(
         "application/vnd.apple.mpegurl"
