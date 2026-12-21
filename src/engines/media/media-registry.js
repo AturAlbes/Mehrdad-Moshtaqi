@@ -2,23 +2,39 @@
 /*
  * Mehrdad Moshtaqi Website
  * Media Registry
- * Version: 1.3.0
+ * Version: 1.4.0
  *
  * Validates and stores media assets, reusable slots and placements.
+ *
+ * Features:
+ * - Schema version 1 and 2 compatibility.
+ * - Atomic manifest loading.
+ * - Private registry maps.
+ * - Deeply frozen normalized records.
+ * - Reusable assets and multiple placements.
+ * - Media-type agnostic slots.
+ * - Wildcard slot acceptance.
+ * - Enabled/disabled assets, variants, slots and placements.
+ * - MIME, media type and URL validation.
+ * - Condition validation.
+ * - Source auditing through MediaDetector.
+ *
  * A slot is media-type agnostic unless its `accepts` list is restricted.
+ *
  * Loading is atomic: invalid manifests never replace the active registry.
  *
- * What is stored is a private, frozen copy of the manifest. Nothing
- * returned by the registry can be edited in place, and later changes to
- * the original manifest object do not leak into the registry.
- *
- * Problems that do not stop loading, but probably need attention
- * (for example autoplay with sound, or an asset with no general
- * variant), are collected and can be read with getWarnings().
+ * The registry stores a private, frozen copy of manifest data.
+ * External code cannot modify its internal maps or stored records.
  */
 
 const SUPPORTED_SCHEMA_VERSIONS = new Set([1, 2]);
-const MEDIA_TYPES = new Set(["image", "audio", "video", "stream"]);
+
+const MEDIA_TYPES = new Set([
+  "image",
+  "audio",
+  "video",
+  "stream"
+]);
 
 const BEHAVIOR_MODES = new Set([
   "overlay",
@@ -50,11 +66,6 @@ const COMPOSITIONS = new Set([
   "single"
 ]);
 
-/*
- * Condition keys the media selector understands by default.
- * Other keys are allowed (the context can be extended) but produce
- * a warning, because they are often typos.
- */
 const KNOWN_CONDITION_KEYS = new Set([
   "season",
   "dayNight",
@@ -84,11 +95,13 @@ const STREAM_MIME_TYPES = new Set([
   "application/dash+xml"
 ]);
 
-const STREAM_EXTENSIONS = new Set(["m3u8", "mpd"]);
+const STREAM_EXTENSIONS = new Set([
+  "m3u8",
+  "mpd"
+]);
 
 /*
- * Containers that can hold audio or video, for example an
- * audio-only .mp4 or .webm file.
+ * Containers that can carry audio or video.
  */
 const AV_CONTAINER_SUBTYPES = new Set([
   "mp4",
@@ -116,18 +129,10 @@ const isPlainObject = (value) => {
 
   const prototype = Object.getPrototypeOf(value);
 
-  return prototype === Object.prototype || prototype === null;
-};
-
-// A missing value (or null) counts as an empty list.
-const asArray = (value, label) => {
-  if (value === undefined || value === null) return [];
-
-  if (!Array.isArray(value)) {
-    throw new TypeError(`${label} must be an array.`);
-  }
-
-  return value;
+  return (
+    prototype === Object.prototype ||
+    prototype === null
+  );
 };
 
 const cleanString = (value) => {
@@ -135,18 +140,30 @@ const cleanString = (value) => {
     return value.trim();
   }
 
-  if (typeof value === "number" && Number.isFinite(value)) {
+  if (
+    typeof value === "number" &&
+    Number.isFinite(value)
+  ) {
     return String(value);
   }
 
   return "";
 };
 
-/*
- * Numbers must really be numbers. A number written as text
- * ("1200") is accepted; anything else that is not a finite
- * number is an error instead of being silently ignored.
- */
+const asArray = (value, label) => {
+  if (value === undefined || value === null) {
+    return [];
+  }
+
+  if (!Array.isArray(value)) {
+    throw new TypeError(
+      `${label} must be an array.`
+    );
+  }
+
+  return value;
+};
+
 const optionalNumber = (value, label) => {
   if (value === undefined || value === null) {
     return null;
@@ -170,14 +187,16 @@ const optionalNumber = (value, label) => {
     }
   }
 
-  throw new TypeError(`${label} must be a finite number.`);
+  throw new TypeError(
+    `${label} must be a finite number.`
+  );
 };
 
-/*
- * Booleans must be true or false. The text "false" is an error,
- * because it would otherwise count as "not false".
- */
-const optionalBoolean = (value, label, fallback) => {
+const optionalBoolean = (
+  value,
+  label,
+  fallback
+) => {
   if (value === undefined || value === null) {
     return fallback;
   }
@@ -186,7 +205,9 @@ const optionalBoolean = (value, label, fallback) => {
     return value;
   }
 
-  throw new TypeError(`${label} must be true or false.`);
+  throw new TypeError(
+    `${label} must be true or false.`
+  );
 };
 
 const deepFreeze = (value) => {
@@ -206,10 +227,13 @@ const deepFreeze = (value) => {
 };
 
 /*
- * Makes a private copy of plain data (text, numbers, true/false,
- * lists and objects), so nothing stays connected to the manifest.
+ * Creates a detached copy containing only plain data.
  */
-const cloneData = (value, label, depth = 0) => {
+const cloneData = (
+  value,
+  label,
+  depth = 0
+) => {
   if (depth > MAX_DATA_DEPTH) {
     throw new RangeError(
       `${label} is nested too deeply.`
@@ -227,7 +251,7 @@ const cloneData = (value, label, depth = 0) => {
   if (typeof value === "number") {
     if (!Number.isFinite(value)) {
       throw new TypeError(
-        `${label} contains a number that is not finite.`
+        `${label} contains a non-finite number.`
       );
     }
 
@@ -241,12 +265,15 @@ const cloneData = (value, label, depth = 0) => {
   }
 
   if (isPlainObject(value)) {
-    const result = {};
+    const result = Object.create(null);
 
     for (const [key, item] of Object.entries(value)) {
-      if (key === "__proto__") {
+      if (
+        key === "__proto__" ||
+        key === "prototype"
+      ) {
         throw new TypeError(
-          `${label} contains a forbidden key "__proto__".`
+          `${label} contains a forbidden key "${key}".`
         );
       }
 
@@ -254,78 +281,123 @@ const cloneData = (value, label, depth = 0) => {
         continue;
       }
 
-      result[key] = cloneData(item, label, depth + 1);
+      result[key] = cloneData(
+        item,
+        label,
+        depth + 1
+      );
     }
 
     return result;
   }
 
   throw new TypeError(
-    `${label} must contain only plain data (text, numbers, true/false, lists and objects).`
+    `${label} must contain only plain data.`
   );
 };
 
 const optionalObject = (value, label) => {
   if (value === undefined || value === null) {
-    return {};
+    return Object.create(null);
   }
 
-  if (!isObject(value)) {
-    throw new TypeError(`${label} must be an object.`);
+  if (!isPlainObject(value)) {
+    throw new TypeError(
+      `${label} must be a plain object.`
+    );
   }
 
   return cloneData(value, label);
 };
 
-const isGeneralConditions = (conditions) =>
-  Object.values(conditions).every(
-    (value) => value === null || value === "*"
-  );
-
-const normalizeConditions = (conditions, label, warnings) => {
-  if (conditions === undefined || conditions === null) {
-    return {};
+/*
+ * A condition is general when it can match any context value.
+ */
+const isGeneralConditionValue = (value) => {
+  if (value === null || value === "*") {
+    return true;
   }
 
-  if (!isObject(conditions)) {
-    throw new TypeError(
-      `${label} conditions must be an object.`
+  if (Array.isArray(value)) {
+    return value.some(
+      (item) => item === null || item === "*"
     );
   }
 
-  const result = {};
+  return false;
+};
+
+const isGeneralConditions = (conditions) =>
+  Object.values(conditions).every(
+    isGeneralConditionValue
+  );
+
+const normalizeConditions = (
+  conditions,
+  label,
+  warnings
+) => {
+  if (
+    conditions === undefined ||
+    conditions === null
+  ) {
+    return Object.create(null);
+  }
+
+  if (!isPlainObject(conditions)) {
+    throw new TypeError(
+      `${label} conditions must be a plain object.`
+    );
+  }
+
+  const result = Object.create(null);
 
   for (const [key, raw] of Object.entries(conditions)) {
-    if (key === "__proto__") {
+    if (
+      key === "__proto__" ||
+      key === "prototype"
+    ) {
       throw new TypeError(
-        `${label} conditions contain a forbidden key "__proto__".`
+        `${label} contains a forbidden condition key.`
       );
     }
 
     if (Array.isArray(raw) && raw.length === 0) {
       throw new TypeError(
-        `${label} condition "${key}" is an empty list, which can never match.`
+        `${label} condition "${key}" is an empty list.`
       );
     }
 
-    const values = Array.isArray(raw) ? raw : [raw];
+    const values = Array.isArray(raw)
+      ? raw
+      : [raw];
 
     for (const item of values) {
       if (
         item !== null &&
-        !["string", "number", "boolean"].includes(typeof item)
+        typeof item !== "string" &&
+        typeof item !== "boolean" &&
+        !(
+          typeof item === "number" &&
+          Number.isFinite(item)
+        )
       ) {
         throw new TypeError(
-          `${label} condition "${key}" must be text, a number, true/false or a list of those.`
+          `${label} condition "${key}" contains an invalid value.`
         );
       }
     }
 
-    result[key] = Array.isArray(raw) ? [...raw] : raw;
+    result[key] = Array.isArray(raw)
+      ? [...raw]
+      : raw;
 
-    if (warnings && !KNOWN_CONDITION_KEYS.has(key)) {
+    if (
+      warnings &&
+      !KNOWN_CONDITION_KEYS.has(key)
+    ) {
       warnings.push(
-        `${label} uses the condition "${key}", which the media selector does not know by default. Is it a typo?`
+        `${label} uses unknown condition "${key}". Check whether it is intentional.`
       );
     }
   }
@@ -333,46 +405,79 @@ const normalizeConditions = (conditions, label, warnings) => {
   return result;
 };
 
+/*
+ * Returns the semantic media kind of a MIME type.
+ */
 const getMimeKind = (mimeType) => {
   const mime = cleanString(mimeType)
     .toLowerCase()
     .split(";")[0]
     .trim();
 
-  if (STREAM_MIME_TYPES.has(mime)) return "stream";
-  if (mime.startsWith("image/")) return "image";
-  if (mime.startsWith("audio/")) return "audio";
-  if (mime.startsWith("video/")) return "video";
+  if (STREAM_MIME_TYPES.has(mime)) {
+    return "stream";
+  }
+
+  if (mime.startsWith("image/")) {
+    return "image";
+  }
+
+  if (mime.startsWith("audio/")) {
+    return "audio";
+  }
+
+  if (mime.startsWith("video/")) {
+    return "video";
+  }
 
   return null;
 };
 
 const isAudioVideoContainer = (mime) => {
-  const [major, minor] = mime.split("/");
+  const [major, minor] = cleanString(mime)
+    .toLowerCase()
+    .split("/");
 
   return (
     (major === "audio" || major === "video") &&
-    AV_CONTAINER_SUBTYPES.has(minor)
+    AV_CONTAINER_SUBTYPES.has(
+      (minor || "").split(";")[0]
+    )
   );
 };
 
 /*
- * Can a source of this kind be used by an asset of this type?
- * (The media selector follows the same rules.)
- * - same type: yes
- * - audio / video assets can be delivered as streams
- * - audio assets can use audio-only containers labelled as video
+ * Determines whether a source kind can belong to an asset.
+ *
+ * Same kind:
+ *   allowed.
+ *
+ * Stream source:
+ *   allowed for audio and video assets.
+ *
+ * Video-labelled audio-capable container:
+ *   allowed for audio assets.
  */
-const isSourceKindAllowed = (kind, assetType, mime) => {
+const isSourceKindAllowed = (
+  kind,
+  assetType,
+  mime
+) => {
   if (kind === assetType) {
     return true;
   }
 
   if (kind === "stream") {
-    return assetType === "audio" || assetType === "video";
+    return (
+      assetType === "audio" ||
+      assetType === "video"
+    );
   }
 
-  if (assetType === "audio" && kind === "video") {
+  if (
+    assetType === "audio" &&
+    kind === "video"
+  ) {
     return isAudioVideoContainer(mime);
   }
 
@@ -419,27 +524,37 @@ const validateSourceUrl = (src, label) => {
     );
   }
 
-  // Browsers treat a backslash like a slash, so "\\\\server\\share"
-  // would silently become a web address.
   if (src.includes("\\")) {
     throw new TypeError(
-      `${label} source URL contains a backslash. Use forward slashes.`
+      `${label} source URL contains a backslash.`
     );
   }
 
   let url;
 
   try {
-    url = new URL(src, "https://local.invalid/");
+    url = new URL(
+      src,
+      "https://local.invalid/"
+    );
   } catch {
     throw new TypeError(
-      `${label} source URL is not a valid URL.`
+      `${label} source URL is invalid.`
     );
   }
 
   if (!ALLOWED_URL_PROTOCOLS.has(url.protocol)) {
     throw new TypeError(
-      `${label} uses a disallowed URL protocol (${url.protocol}). Allowed: http, https, blob and relative paths.`
+      `${label} uses a disallowed URL protocol: ${url.protocol}`
+    );
+  }
+
+  if (
+    url.username ||
+    url.password
+  ) {
+    throw new TypeError(
+      `${label} source URL must not contain login credentials.`
     );
   }
 
@@ -452,10 +567,13 @@ const normalizeSource = (
   assetType,
   assetId
 ) => {
-  const label = `Source ${index + 1} of asset "${assetId}"`;
+  const label =
+    `Source ${index + 1} of asset "${assetId}"`;
 
-  if (!isObject(source)) {
-    throw new TypeError(`${label} must be an object.`);
+  if (!isPlainObject(source)) {
+    throw new TypeError(
+      `${label} must be a plain object.`
+    );
   }
 
   const src = validateSourceUrl(
@@ -463,20 +581,28 @@ const normalizeSource = (
     label
   );
 
-  const mimeType = cleanString(
-    source.mimeType || source.mime
-  ).toLowerCase();
+  const mimeType =
+    cleanString(source.mimeType) ||
+    cleanString(source.mime);
 
-  if (mimeType && !MIME_PATTERN.test(mimeType)) {
+  const normalizedMime = mimeType.toLowerCase();
+
+  if (
+    normalizedMime &&
+    !MIME_PATTERN.test(normalizedMime)
+  ) {
     throw new TypeError(
-      `${label} has an invalid MIME type: "${mimeType}".`
+      `${label} has an invalid MIME type: "${normalizedMime}".`
     );
   }
 
-  const mimeEssence = mimeType.split(";")[0].trim();
+  const mimeEssence = normalizedMime
+    .split(";")[0]
+    .trim();
 
   const declaredType =
-    cleanString(source.type).toLowerCase() || null;
+    cleanString(source.type).toLowerCase() ||
+    null;
 
   if (declaredType !== null) {
     if (!MEDIA_TYPES.has(declaredType)) {
@@ -498,26 +624,60 @@ const normalizeSource = (
     }
   }
 
-  const mimeKind = getMimeKind(mimeType);
+  const mimeKind = getMimeKind(normalizedMime);
 
   if (
     mimeKind &&
-    !isSourceKindAllowed(mimeKind, assetType, mimeEssence)
+    !isSourceKindAllowed(
+      mimeKind,
+      assetType,
+      mimeEssence
+    )
   ) {
     throw new TypeError(
       `Source "${src}" MIME type does not match asset "${assetId}" type "${assetType}".`
     );
   }
 
+  if (
+    declaredType &&
+    mimeKind &&
+    !isSourceKindAllowed(
+      mimeKind,
+      declaredType,
+      mimeEssence
+    )
+  ) {
+    throw new TypeError(
+      `Source "${src}" declared type conflicts with its MIME type.`
+    );
+  }
+
   const numbers = {
-    width: optionalNumber(source.width, `${label} width`),
-    height: optionalNumber(source.height, `${label} height`),
-    bitrate: optionalNumber(source.bitrate, `${label} bitrate`),
+    width: optionalNumber(
+      source.width,
+      `${label} width`
+    ),
+
+    height: optionalNumber(
+      source.height,
+      `${label} height`
+    ),
+
+    bitrate: optionalNumber(
+      source.bitrate,
+      `${label} bitrate`
+    ),
+
     sizeBytes: optionalNumber(
       source.sizeBytes,
       `${label} sizeBytes`
     ),
-    quality: optionalNumber(source.quality, `${label} quality`)
+
+    quality: optionalNumber(
+      source.quality,
+      `${label} quality`
+    )
   };
 
   for (const [field, value] of Object.entries(numbers)) {
@@ -529,19 +689,41 @@ const normalizeSource = (
   }
 
   const priority =
-    optionalNumber(source.priority, `${label} priority`) ?? 0;
+    optionalNumber(
+      source.priority,
+      `${label} priority`
+    ) ?? 0;
 
-  return {
-    id: cleanString(source.id) || `source-${index + 1}`,
+  return deepFreeze({
+    id:
+      cleanString(source.id) ||
+      `source-${index + 1}`,
+
     src,
+
     type: declaredType || assetType,
-    mimeType: mimeType || null,
-    codecs: cleanString(source.codecs) || null,
+
+    mimeType: normalizedMime || null,
+
+    codecs:
+      cleanString(source.codecs) || null,
+
     ...numbers,
+
     priority,
-    role: cleanString(source.role) || null,
-    media: cleanString(source.media) || null
-  };
+
+    role:
+      cleanString(source.role) || null,
+
+    media:
+      cleanString(source.media) || null,
+
+    enabled: optionalBoolean(
+      source.enabled,
+      `${label} enabled`,
+      true
+    )
+  });
 };
 
 const normalizeVariant = (
@@ -551,9 +733,9 @@ const normalizeVariant = (
   assetId,
   warnings
 ) => {
-  if (!isObject(variant)) {
+  if (!isPlainObject(variant)) {
     throw new TypeError(
-      `Variant ${index + 1} of asset "${assetId}" must be an object.`
+      `Variant ${index + 1} of asset "${assetId}" must be a plain object.`
     );
   }
 
@@ -595,31 +777,45 @@ const normalizeVariant = (
     }
   );
 
-  return {
+  return deepFreeze({
     id,
+
+    enabled: optionalBoolean(
+      variant.enabled,
+      `enabled of variant "${id}"`,
+      true
+    ),
+
     conditions: normalizeConditions(
       variant.conditions,
       `Variant "${id}" of asset "${assetId}"`,
       warnings
     ),
+
     priority:
       optionalNumber(
         variant.priority,
         `Variant "${id}" priority`
       ) ?? 0,
+
     sources
-  };
+  });
 };
 
-const normalizeAsset = (asset, warnings) => {
-  if (!isObject(asset)) {
+const normalizeAsset = (
+  asset,
+  warnings
+) => {
+  if (!isPlainObject(asset)) {
     throw new TypeError(
-      "Media asset must be an object."
+      "Media asset must be a plain object."
     );
   }
 
   const id = cleanString(asset.id);
-  const type = cleanString(asset.type).toLowerCase();
+
+  const type = cleanString(asset.type)
+    .toLowerCase();
 
   if (!id) {
     throw new TypeError(
@@ -670,12 +866,14 @@ const normalizeAsset = (asset, warnings) => {
 
   if (
     warnings &&
-    !variants.some((variant) =>
-      isGeneralConditions(variant.conditions)
+    !variants.some(
+      (variant) =>
+        variant.enabled &&
+        isGeneralConditions(variant.conditions)
     )
   ) {
     warnings.push(
-      `Asset "${id}" has no general variant (one without conditions). If none of its conditions match, it will play nothing.`
+      `Asset "${id}" has no enabled general variant. If no conditions match, it may not play anything.`
     );
   }
 
@@ -684,7 +882,11 @@ const normalizeAsset = (asset, warnings) => {
     `Tags of asset "${id}"`
   );
 
-  if (tags.some((tag) => typeof tag !== "string")) {
+  if (
+    tags.some(
+      (tag) => typeof tag !== "string"
+    )
+  ) {
     throw new TypeError(
       `Tags of asset "${id}" must contain only strings.`
     );
@@ -692,31 +894,48 @@ const normalizeAsset = (asset, warnings) => {
 
   return deepFreeze({
     id,
+
     type,
-    category: cleanString(asset.category) || null,
-    description: cleanString(asset.description),
+
+    enabled: optionalBoolean(
+      asset.enabled,
+      `enabled of asset "${id}"`,
+      true
+    ),
+
+    category:
+      cleanString(asset.category) || null,
+
+    description:
+      cleanString(asset.description),
+
     priority:
       optionalNumber(
         asset.priority,
         `Priority of asset "${id}"`
       ) ?? 0,
+
     tags: [
       ...new Set(
-        tags.map((tag) => tag.trim()).filter(Boolean)
+        tags
+          .map((tag) => tag.trim())
+          .filter(Boolean)
       )
     ],
+
     metadata: optionalObject(
       asset.metadata,
       `Metadata of asset "${id}"`
     ),
+
     variants
   });
 };
 
 const normalizeSlot = (slot) => {
-  if (!isObject(slot)) {
+  if (!isPlainObject(slot)) {
     throw new TypeError(
-      "Media slot must be an object."
+      "Media slot must be a plain object."
     );
   }
 
@@ -729,7 +948,8 @@ const normalizeSlot = (slot) => {
   }
 
   const rawAccepts =
-    slot.accepts === undefined || slot.accepts === null
+    slot.accepts === undefined ||
+    slot.accepts === null
       ? ["*"]
       : asArray(
           slot.accepts,
@@ -739,7 +959,8 @@ const normalizeSlot = (slot) => {
   const accepts = [
     ...new Set(
       rawAccepts.map(
-        (type) => cleanString(type).toLowerCase()
+        (type) =>
+          cleanString(type).toLowerCase()
       )
     )
   ];
@@ -750,7 +971,9 @@ const normalizeSlot = (slot) => {
 
   if (
     accepts.some(
-      (type) => type !== "*" && !MEDIA_TYPES.has(type)
+      (type) =>
+        type !== "*" &&
+        !MEDIA_TYPES.has(type)
     )
   ) {
     throw new TypeError(
@@ -758,7 +981,10 @@ const normalizeSlot = (slot) => {
     );
   }
 
-  if (accepts.includes("*") && accepts.length > 1) {
+  if (
+    accepts.includes("*") &&
+    accepts.length > 1
+  ) {
     throw new TypeError(
       `Slot "${id}" cannot combine "*" with specific media types.`
     );
@@ -775,15 +1001,23 @@ const normalizeSlot = (slot) => {
 
   return deepFreeze({
     id,
-    page: cleanString(slot.page) || null,
-    region: cleanString(slot.region) || null,
+
+    page:
+      cleanString(slot.page) || null,
+
+    region:
+      cleanString(slot.region) || null,
+
     accepts,
+
     composition,
+
     enabled: optionalBoolean(
       slot.enabled,
       `enabled of slot "${id}"`,
       true
     ),
+
     settings: optionalObject(
       slot.settings,
       `Settings of slot "${id}"`
@@ -791,16 +1025,25 @@ const normalizeSlot = (slot) => {
   });
 };
 
-const normalizePlacement = (placement, warnings) => {
-  if (!isObject(placement)) {
+const normalizePlacement = (
+  placement,
+  warnings
+) => {
+  if (!isPlainObject(placement)) {
     throw new TypeError(
-      "Media placement must be an object."
+      "Media placement must be a plain object."
     );
   }
 
   const id = cleanString(placement.id);
-  const assetId = cleanString(placement.assetId);
-  const slotId = cleanString(placement.slotId);
+
+  const assetId = cleanString(
+    placement.assetId
+  );
+
+  const slotId = cleanString(
+    placement.slotId
+  );
 
   if (!id || !assetId || !slotId) {
     throw new TypeError(
@@ -814,20 +1057,23 @@ const normalizePlacement = (placement, warnings) => {
       ? {}
       : placement.behavior;
 
-  if (!isObject(rawBehavior)) {
+  if (!isPlainObject(rawBehavior)) {
     throw new TypeError(
-      `Behavior of placement "${id}" must be an object.`
+      `Behavior of placement "${id}" must be a plain object.`
     );
   }
 
   const mode =
-    cleanString(rawBehavior.mode) || "overlay";
+    cleanString(rawBehavior.mode) ||
+    "overlay";
 
   const preload =
-    cleanString(rawBehavior.preload) || "none";
+    cleanString(rawBehavior.preload) ||
+    "none";
 
   const startPolicy =
-    cleanString(rawBehavior.startPolicy) || "manual";
+    cleanString(rawBehavior.startPolicy) ||
+    "manual";
 
   if (!BEHAVIOR_MODES.has(mode)) {
     throw new TypeError(
@@ -847,57 +1093,68 @@ const normalizePlacement = (placement, warnings) => {
     );
   }
 
+  const behavior = {
+    mode,
+    preload,
+    startPolicy,
+
+    loop: optionalBoolean(
+      rawBehavior.loop,
+      `loop of placement "${id}"`,
+      false
+    ),
+
+    muted: optionalBoolean(
+      rawBehavior.muted,
+      `muted of placement "${id}"`,
+      false
+    ),
+
+    autoplay: optionalBoolean(
+      rawBehavior.autoplay,
+      `autoplay of placement "${id}"`,
+      false
+    ),
+
+    settings: optionalObject(
+      rawBehavior.settings,
+      `Behavior settings of placement "${id}"`
+    )
+  };
+
   return deepFreeze({
     id,
     assetId,
     slotId,
+
     enabled: optionalBoolean(
       placement.enabled,
       `enabled of placement "${id}"`,
       true
     ),
+
     order:
       optionalNumber(
         placement.order,
         `order of placement "${id}"`
       ) ?? 0,
-    role: cleanString(placement.role) || "content",
+
+    role:
+      cleanString(placement.role) ||
+      "content",
+
     conditions: normalizeConditions(
       placement.conditions,
       `Placement "${id}"`,
       warnings
     ),
 
-    behavior: {
-      mode,
-      preload,
-      startPolicy,
-      loop: optionalBoolean(
-        rawBehavior.loop,
-        `loop of placement "${id}"`,
-        false
-      ),
-      muted: optionalBoolean(
-        rawBehavior.muted,
-        `muted of placement "${id}"`,
-        false
-      ),
-      autoplay: optionalBoolean(
-        rawBehavior.autoplay,
-        `autoplay of placement "${id}"`,
-        false
-      ),
-      settings: optionalObject(
-        rawBehavior.settings,
-        `Behavior settings of placement "${id}"`
-      )
-    }
+    behavior
   });
 };
 
 /*
- * Checks that a placement points at an existing asset and slot, that
- * the slot accepts the asset type, and collects warnings.
+ * Validates asset, slot and placement references.
  */
 const checkPlacementReferences = (
   placement,
@@ -928,13 +1185,18 @@ const checkPlacementReferences = (
 
   if (
     warnings &&
-    (asset.type === "audio" || asset.type === "video") &&
+    asset.enabled &&
+    placement.enabled &&
+    (asset.type === "audio" ||
+      asset.type === "video") &&
     !placement.behavior.muted &&
-    (placement.behavior.autoplay ||
-      placement.behavior.startPolicy === "immediate")
+    (
+      placement.behavior.autoplay ||
+      placement.behavior.startPolicy === "immediate"
+    )
   ) {
     warnings.push(
-      `Placement "${placement.id}" starts ${asset.type} automatically with sound. Browsers usually block this until the visitor clicks or taps.`
+      `Placement "${placement.id}" starts ${asset.type} automatically with sound. Browsers usually block this until the visitor interacts.`
     );
   }
 };
@@ -945,7 +1207,11 @@ const createEmptyMaps = () => ({
   placements: new Map()
 });
 
-const assertUnique = (map, item, kind) => {
+const assertUnique = (
+  map,
+  item,
+  kind
+) => {
   if (map.has(item.id)) {
     throw new Error(
       `Duplicate media ${kind} id: ${item.id}`
@@ -955,48 +1221,63 @@ const assertUnique = (map, item, kind) => {
   map.set(item.id, item);
 };
 
+/*
+ * Registry
+ */
 export class MediaRegistry {
+  #assets = new Map();
+  #slots = new Map();
+  #placements = new Map();
+  #warnings = [];
+
   constructor(manifest = null) {
     this.schemaVersion = 2;
-    this.assets = new Map();
-    this.slots = new Map();
-    this.placements = new Map();
-    this.warnings = [];
 
-    if (manifest !== null && manifest !== undefined) {
+    if (
+      manifest !== null &&
+      manifest !== undefined
+    ) {
       this.load(manifest);
     }
   }
 
+  /*
+   * Loads a manifest atomically.
+   * Existing state remains untouched if validation fails.
+   */
   load(manifest) {
-    if (!isObject(manifest)) {
+    if (!isPlainObject(manifest)) {
       throw new TypeError(
-        "Media manifest must be an object."
+        "Media manifest must be a plain object."
       );
     }
 
-    const version =
+    const rawVersion =
       manifest.schemaVersion === undefined ||
       manifest.schemaVersion === null
         ? 1
         : Number(manifest.schemaVersion);
 
-    if (!SUPPORTED_SCHEMA_VERSIONS.has(version)) {
+    if (
+      !Number.isInteger(rawVersion) ||
+      !SUPPORTED_SCHEMA_VERSIONS.has(rawVersion)
+    ) {
       throw new Error(
-        `Unsupported media manifest schema version: ${version}`
+        `Unsupported media manifest schema version: ${rawVersion}`
       );
     }
 
-    // Version 1 has no slots or placements. Without this check, a
-    // manifest that forgot "schemaVersion": 2 would load "successfully"
-    // with all its slots and placements silently dropped.
+    const version = rawVersion;
+
     if (
       version === 1 &&
-      (manifest.slots !== undefined ||
-        manifest.placements !== undefined)
+      (
+        manifest.slots !== undefined ||
+        manifest.placements !== undefined
+      )
     ) {
       throw new Error(
-        'The manifest has "slots" or "placements", but its schema version is 1 (the default). Add "schemaVersion": 2.'
+        'The manifest contains "slots" or "placements", but its schema version is 1. Add "schemaVersion": 2.'
       );
     }
 
@@ -1019,9 +1300,12 @@ export class MediaRegistry {
         manifest.assets,
         "Manifest assets"
       )) {
-        if (isObject(rawAsset) && rawAsset.slot !== undefined) {
+        if (
+          isPlainObject(rawAsset) &&
+          rawAsset.slot !== undefined
+        ) {
           warnings.push(
-            `Asset "${cleanString(rawAsset.id)}" has a "slot" field, which is ignored in schema version 2. Use placements instead.`
+            `Asset "${cleanString(rawAsset.id)}" has a legacy "slot" field. It is ignored in schema version 2; use placements instead.`
           );
         }
 
@@ -1038,7 +1322,10 @@ export class MediaRegistry {
       )) {
         assertUnique(
           next.placements,
-          normalizePlacement(rawPlacement, warnings),
+          normalizePlacement(
+            rawPlacement,
+            warnings
+          ),
           "placement"
         );
       }
@@ -1047,11 +1334,20 @@ export class MediaRegistry {
         manifest.assets,
         "Legacy manifest assets"
       )) {
-        const asset = normalizeAsset(rawAsset, warnings);
+        const asset = normalizeAsset(
+          rawAsset,
+          warnings
+        );
 
-        assertUnique(next.assets, asset, "asset");
+        assertUnique(
+          next.assets,
+          asset,
+          "asset"
+        );
 
-        const legacySlotId = cleanString(rawAsset.slot);
+        const legacySlotId = cleanString(
+          rawAsset.slot
+        );
 
         if (!legacySlotId) {
           continue;
@@ -1083,13 +1379,18 @@ export class MediaRegistry {
       }
     }
 
-    this.#validateReferences(next, warnings);
+    this.#validateReferences(
+      next,
+      warnings
+    );
 
-    // Commit only after every item and reference has passed validation.
-    this.assets = next.assets;
-    this.slots = next.slots;
-    this.placements = next.placements;
-    this.warnings = warnings;
+    /*
+     * Commit only after all validation succeeds.
+     */
+    this.#assets = next.assets;
+    this.#slots = next.slots;
+    this.#placements = next.placements;
+    this.#warnings = warnings;
 
     return this;
   }
@@ -1106,38 +1407,61 @@ export class MediaRegistry {
   }
 
   getWarnings() {
-    return [...this.warnings];
+    return [...this.#warnings];
   }
 
   getAsset(id) {
-    return this.assets.get(cleanString(id)) || null;
+    return (
+      this.#assets.get(cleanString(id)) ||
+      null
+    );
   }
 
   getSlot(id) {
-    return this.slots.get(cleanString(id)) || null;
+    return (
+      this.#slots.get(cleanString(id)) ||
+      null
+    );
   }
 
   getPlacement(id) {
-    return this.placements.get(cleanString(id)) || null;
+    return (
+      this.#placements.get(cleanString(id)) ||
+      null
+    );
   }
 
   getAssets() {
-    return [...this.assets.values()];
+    return [...this.#assets.values()];
   }
 
   getSlots() {
-    return [...this.slots.values()];
+    return [...this.#slots.values()];
   }
 
   getPlacements() {
-    return [...this.placements.values()];
+    return [...this.#placements.values()];
   }
 
   /*
    * Finds assets by type, category and/or tag.
-   * Example: registry.findAssets({ type: "audio", tag: "rain" })
    */
-  findAssets({ type = null, category = null, tag = null } = {}) {
+  findAssets(filters = {}) {
+    if (
+      filters === null ||
+      !isPlainObject(filters)
+    ) {
+      throw new TypeError(
+        "Asset search filters must be a plain object."
+      );
+    }
+
+    const {
+      type = null,
+      category = null,
+      tag = null
+    } = filters;
+
     const wantedType = type
       ? cleanString(type).toLowerCase()
       : null;
@@ -1152,12 +1476,15 @@ export class MediaRegistry {
 
     return this.getAssets().filter(
       (asset) =>
-        (!wantedType || asset.type === wantedType) &&
+        (!wantedType ||
+          asset.type === wantedType) &&
         (!wantedCategory ||
-          asset.category?.toLowerCase() === wantedCategory) &&
+          asset.category?.toLowerCase() ===
+            wantedCategory) &&
         (!wantedTag ||
           asset.tags.some(
-            (item) => item.toLowerCase() === wantedTag
+            (item) =>
+              item.toLowerCase() === wantedTag
           ))
     );
   }
@@ -1170,13 +1497,19 @@ export class MediaRegistry {
       return [];
     }
 
-    return [...this.placements.values()]
-      .filter(
-        (placement) =>
+    return [...this.#placements.values()]
+      .filter((placement) => {
+        const asset = this.getAsset(
+          placement.assetId
+        );
+
+        return (
           placement.slotId === id &&
           placement.enabled &&
-          this.assets.has(placement.assetId)
-      )
+          asset !== null &&
+          asset.enabled
+        );
+      })
       .sort(
         (a, b) =>
           a.order - b.order ||
@@ -1190,39 +1523,54 @@ export class MediaRegistry {
         placement,
         asset: this.getAsset(placement.assetId)
       }))
-      .filter((entry) => entry.asset !== null);
+      .filter(
+        (entry) => entry.asset !== null
+      );
   }
 
+  /*
+   * Adds a validated asset.
+   */
   addAsset(rawAsset) {
     const warnings = [];
-    const asset = normalizeAsset(rawAsset, warnings);
 
-    if (this.assets.has(asset.id)) {
+    const asset = normalizeAsset(
+      rawAsset,
+      warnings
+    );
+
+    if (this.#assets.has(asset.id)) {
       throw new Error(
         `Asset already exists: ${asset.id}`
       );
     }
 
-    this.assets.set(asset.id, asset);
-    this.warnings.push(...warnings);
+    this.#assets.set(asset.id, asset);
+    this.#warnings.push(...warnings);
 
     return asset;
   }
 
+  /*
+   * Adds a validated slot.
+   */
   addSlot(rawSlot) {
     const slot = normalizeSlot(rawSlot);
 
-    if (this.slots.has(slot.id)) {
+    if (this.#slots.has(slot.id)) {
       throw new Error(
         `Slot already exists: ${slot.id}`
       );
     }
 
-    this.slots.set(slot.id, slot);
+    this.#slots.set(slot.id, slot);
 
     return slot;
   }
 
+  /*
+   * Adds a placement after validating its references.
+   */
   addPlacement(rawPlacement) {
     const warnings = [];
 
@@ -1231,7 +1579,7 @@ export class MediaRegistry {
       warnings
     );
 
-    if (this.placements.has(placement.id)) {
+    if (this.#placements.has(placement.id)) {
       throw new Error(
         `Placement already exists: ${placement.id}`
       );
@@ -1244,32 +1592,47 @@ export class MediaRegistry {
       warnings
     );
 
-    this.placements.set(placement.id, placement);
-    this.warnings.push(...warnings);
+    this.#placements.set(
+      placement.id,
+      placement
+    );
+
+    this.#warnings.push(...warnings);
 
     return placement;
   }
 
   removePlacement(id) {
-    return this.placements.delete(cleanString(id));
+    return this.#placements.delete(
+      cleanString(id)
+    );
   }
 
   /*
-   * Removes an asset. If placements still use it, this stops with an
-   * error unless { cascade: true } is given (then they are removed too).
+   * Removes an asset.
+   * Dependent placements require cascade: true.
    */
-  removeAsset(id, { cascade = false } = {}) {
+  removeAsset(
+    id,
+    { cascade = false } = {}
+  ) {
     const key = cleanString(id);
 
-    if (!this.assets.has(key)) {
+    if (!this.#assets.has(key)) {
       return false;
     }
 
-    const dependents = [...this.placements.values()].filter(
-      (placement) => placement.assetId === key
+    const dependents = [
+      ...this.#placements.values()
+    ].filter(
+      (placement) =>
+        placement.assetId === key
     );
 
-    if (dependents.length > 0 && !cascade) {
+    if (
+      dependents.length > 0 &&
+      cascade !== true
+    ) {
       throw new Error(
         `Asset "${key}" is used by placement(s): ${dependents
           .map((placement) => placement.id)
@@ -1278,27 +1641,39 @@ export class MediaRegistry {
     }
 
     for (const placement of dependents) {
-      this.placements.delete(placement.id);
+      this.#placements.delete(
+        placement.id
+      );
     }
 
-    return this.assets.delete(key);
+    return this.#assets.delete(key);
   }
 
   /*
-   * Removes a slot. Same rule as removeAsset().
+   * Removes a slot.
+   * Dependent placements require cascade: true.
    */
-  removeSlot(id, { cascade = false } = {}) {
+  removeSlot(
+    id,
+    { cascade = false } = {}
+  ) {
     const key = cleanString(id);
 
-    if (!this.slots.has(key)) {
+    if (!this.#slots.has(key)) {
       return false;
     }
 
-    const dependents = [...this.placements.values()].filter(
-      (placement) => placement.slotId === key
+    const dependents = [
+      ...this.#placements.values()
+    ].filter(
+      (placement) =>
+        placement.slotId === key
     );
 
-    if (dependents.length > 0 && !cascade) {
+    if (
+      dependents.length > 0 &&
+      cascade !== true
+    ) {
       throw new Error(
         `Slot "${key}" is used by placement(s): ${dependents
           .map((placement) => placement.id)
@@ -1307,17 +1682,20 @@ export class MediaRegistry {
     }
 
     for (const placement of dependents) {
-      this.placements.delete(placement.id);
+      this.#placements.delete(
+        placement.id
+      );
     }
 
-    return this.slots.delete(key);
+    return this.#slots.delete(key);
   }
 
   /*
-   * Checks every source against a media detector and lists the ones
-   * the media selector would silently reject (extension and MIME type
-   * disagree, or the format is not recognised).
-   * Returns an array of readable problems; empty means all is well.
+   * Audits all registered sources through MediaDetector.
+   *
+   * Returns readable problems.
+   * An empty array means no problems were reported
+   * by the detector.
    */
   auditSources(detector) {
     if (
@@ -1325,47 +1703,79 @@ export class MediaRegistry {
       typeof detector.getFormat !== "function"
     ) {
       throw new TypeError(
-        "auditSources() needs a detector with a getFormat() method."
+        "auditSources() requires a detector with getFormat()."
       );
     }
 
     const problems = [];
 
-    for (const asset of this.assets.values()) {
+    for (const asset of this.#assets.values()) {
       for (const variant of asset.variants) {
         for (const source of variant.sources) {
-          const where = `Asset "${asset.id}", variant "${variant.id}", source "${source.id}"`;
+          const where =
+            `Asset "${asset.id}", variant "${variant.id}", source "${source.id}"`;
 
           const mimeKind = source.mimeType
             ? getMimeKind(source.mimeType)
             : null;
 
+          const extension = getExtension(
+            source.src
+          );
+
           const kind =
             mimeKind ||
-            (STREAM_EXTENSIONS.has(getExtension(source.src))
-              ? "stream"
-              : asset.type);
+            (
+              STREAM_EXTENSIONS.has(extension)
+                ? "stream"
+                : source.type
+            );
 
-          const format = detector.getFormat({
-            ...source,
-            type: kind
-          });
+          let format;
 
-          if (!format.known) {
+          try {
+            format = detector.getFormat({
+              ...source,
+              type: kind
+            });
+          } catch (error) {
+            problems.push(
+              `${where}: detector error: ${error?.message || String(error)}`
+            );
+
+            continue;
+          }
+
+          if (
+            !format ||
+            typeof format !== "object"
+          ) {
+            problems.push(
+              `${where}: detector returned an invalid format result.`
+            );
+
+            continue;
+          }
+
+          if (format.known === false) {
             problems.push(
               `${where}: the file format is not recognised.`
             );
           }
 
-          if (format.mimeMatchesExtension === false) {
+          if (
+            format.mimeMatchesExtension === false
+          ) {
             problems.push(
-              `${where}: the file extension and the MIME type disagree.`
+              `${where}: the file extension and MIME type disagree.`
             );
           }
 
-          if (format.kindMatchesMime === false) {
+          if (
+            format.kindMatchesMime === false
+          ) {
             problems.push(
-              `${where}: the media type and the MIME type disagree.`
+              `${where}: the media type and MIME type disagree.`
             );
           }
         }
@@ -1375,17 +1785,29 @@ export class MediaRegistry {
     return problems;
   }
 
+  /*
+   * Exports a detached JSON-compatible manifest.
+   * Exported objects can be edited without changing this registry.
+   */
   toJSON() {
-    return {
-      schemaVersion: 2,
-      slots: this.getSlots(),
-      assets: this.getAssets(),
-      placements: this.getPlacements()
-    };
+    return cloneData(
+      {
+        schemaVersion: 2,
+        slots: this.getSlots(),
+        assets: this.getAssets(),
+        placements: this.getPlacements()
+      },
+      "Media registry export"
+    );
   }
 }
 
-export function createMediaRegistry(manifest = null) {
+/*
+ * Factory
+ */
+export function createMediaRegistry(
+  manifest = null
+) {
   return new MediaRegistry(manifest);
 }
 
