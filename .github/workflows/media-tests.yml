@@ -30,12 +30,14 @@ jobs:
           node-version: 24
           package-manager-cache: false
 
+      - name: Initialize Node.js environment
+        run: |
+          npm init -y
+          npm pkg set type=module
+
       - name: Run unit tests
         run: |
-          node --experimental-default-type=module --test tests/unit/media-engine.test.mjs
-
-      - name: Initialize test environment
-        run: npm init -y
+          node --test tests/unit/media-engine.test.mjs
 
       - name: Install Playwright
         run: npm install --no-save playwright
@@ -45,4 +47,4 @@ jobs:
 
       - name: Run browser integration tests
         run: |
-          node --experimental-default-type=module --test tests/e2e/media-engine.browser.test.mjs
+          node --test tests/e2e/media-engine.browser.test.mjs
