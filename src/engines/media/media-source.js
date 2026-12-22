@@ -748,7 +748,6 @@ export class MediaSourceHelper {
   }
 
   createSourceElement(
-  createSourceElement(
   source,
   { forPicture = false, baseUrl } = {}
 ) {
