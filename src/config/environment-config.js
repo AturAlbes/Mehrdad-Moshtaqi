@@ -1,8 +1,7 @@
-
 /*
  * Mehrdad Moshtaqi Website
  * Environment Configuration
- * Version: 1.0.0
+ * Version: 1.0.1
  *
  * Provides environment configuration and runtime detection.
  *
@@ -95,6 +94,34 @@ const cloneObject = (value) => {
     return value.map(cloneObject);
   }
 
+  if (value instanceof Date) {
+    return new Date(value.getTime());
+  }
+
+  if (value instanceof RegExp) {
+    return new RegExp(value.source, value.flags);
+  }
+
+  if (value instanceof Map) {
+    const result = new Map();
+
+    for (const [key, item] of value) {
+      result.set(cloneObject(key), cloneObject(item));
+    }
+
+    return result;
+  }
+
+  if (value instanceof Set) {
+    const result = new Set();
+
+    for (const item of value) {
+      result.add(cloneObject(item));
+    }
+
+    return result;
+  }
+
   if (!isPlainObject(value)) {
     return value;
   }
@@ -135,6 +162,11 @@ const mergeObjects = (defaults, overrides) => {
 
   for (const key of Object.keys(overrides)) {
     const overrideValue = overrides[key];
+
+    if (overrideValue === undefined) {
+      continue;
+    }
+
     const defaultValue = result[key];
 
     if (
@@ -155,14 +187,10 @@ const mergeObjects = (defaults, overrides) => {
   return result;
 };
 
-const normalizeSeasonConfig = (config) => {
-  if (!isPlainObject(config.season)) {
-    config.season = cloneObject(
-      DEFAULT_ENVIRONMENT_CONFIG.season
-    );
-  }
-
-  const season = config.season;
+const normalizeSeasonConfig = (input) => {
+  const season = isPlainObject(input)
+    ? cloneObject(input)
+    : cloneObject(DEFAULT_ENVIRONMENT_CONFIG.season);
 
   if (typeof season.enabled !== "boolean") {
     season.enabled = true;
@@ -215,14 +243,10 @@ const normalizeSeasonConfig = (config) => {
   return season;
 };
 
-const normalizeDayNightConfig = (config) => {
-  if (!isPlainObject(config.dayNight)) {
-    config.dayNight = cloneObject(
-      DEFAULT_ENVIRONMENT_CONFIG.dayNight
-    );
-  }
-
-  const dayNight = config.dayNight;
+const normalizeDayNightConfig = (input) => {
+  const dayNight = isPlainObject(input)
+    ? cloneObject(input)
+    : cloneObject(DEFAULT_ENVIRONMENT_CONFIG.dayNight);
 
   if (typeof dayNight.enabled !== "boolean") {
     dayNight.enabled = true;
@@ -259,14 +283,10 @@ const normalizeDayNightConfig = (config) => {
   return dayNight;
 };
 
-const normalizeThemeConfig = (config) => {
-  if (!isPlainObject(config.theme)) {
-    config.theme = cloneObject(
-      DEFAULT_ENVIRONMENT_CONFIG.theme
-    );
-  }
-
-  const theme = config.theme;
+const normalizeThemeConfig = (input) => {
+  const theme = isPlainObject(input)
+    ? cloneObject(input)
+    : cloneObject(DEFAULT_ENVIRONMENT_CONFIG.theme);
 
   if (typeof theme.enabled !== "boolean") {
     theme.enabled = true;
@@ -305,7 +325,10 @@ const normalizeThemeConfig = (config) => {
       theme.defaultPreference
     )
   ) {
-    theme.defaultPreference = "auto";
+    theme.defaultPreference =
+      theme.supportedPreferences.includes("auto")
+        ? "auto"
+        : theme.supportedPreferences[0];
   }
 
   if (typeof theme.followSystemPreference !== "boolean") {
@@ -326,14 +349,16 @@ export const getEnvironmentConfig = (siteConfig = {}) => {
     ? siteConfig.environment
     : undefined;
 
-  const config = mergeObjects(
+  const merged = mergeObjects(
     DEFAULT_ENVIRONMENT_CONFIG,
     environmentOverrides
   );
 
-  normalizeSeasonConfig(config);
-  normalizeDayNightConfig(config);
-  normalizeThemeConfig(config);
+  const config = {
+    season: normalizeSeasonConfig(merged.season),
+    dayNight: normalizeDayNightConfig(merged.dayNight),
+    theme: normalizeThemeConfig(merged.theme)
+  };
 
   return deepFreeze(config);
 };
