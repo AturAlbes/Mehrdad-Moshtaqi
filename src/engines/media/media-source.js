@@ -178,7 +178,6 @@ const getSourceMimeType = (source) => {
  *   vp09.00.10.08, opus
  */
 const normalizeCodecs = (value) => {
-const normalizeCodecs = (value) => {
   if (value === undefined || value === null) {
     return "";
   }
