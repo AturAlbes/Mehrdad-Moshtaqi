@@ -2,7 +2,7 @@
 /*
  * Mehrdad Moshtaqi Website
  * Media Source
- * Version: 1.3.1
+ * Version: 1.4.0
  *
  * Resolves, validates and prepares media sources.
  * Does not autoplay or download media by itself.
@@ -550,7 +550,10 @@ export class MediaSourceHelper {
       element.crossOrigin = crossOrigin;
     }
 
-    element.src = resolved;
+    // createPicture() sets src later, after the <source> list is in place.
+    if (!options.deferSrc) {
+      element.src = resolved;
+    }
 
     this.createdElements.add(element);
 
@@ -563,7 +566,7 @@ export class MediaSourceHelper {
    * With { forPicture: true } it is for <picture> (uses srcset),
    * because browsers ignore src on a <source> inside <picture>.
    */
-  createSourceElement(source, { forPicture = false } = {}) {
+  createSourceElement(source, { forPicture = false, baseUrl } = {}) {
     this.#assertActive();
 
     if (typeof document === "undefined") {
@@ -582,10 +585,11 @@ export class MediaSourceHelper {
 
     if (forPicture) {
       element.srcset = this.resolveSrcset(
-        source.srcset || source.src
+        source.srcset || source.src,
+        { baseUrl }
       );
     } else {
-      element.src = this.resolve(source.src);
+      element.src = this.resolve(source.src, { baseUrl });
     }
 
     // The type attribute must be a MIME type such as "audio/mpeg".
@@ -626,10 +630,17 @@ export class MediaSourceHelper {
     // Build and check everything first, so a bad entry leaves
     // nothing half-created behind.
     const sourceElements = sources.map((source) =>
-      this.createSourceElement(source, { forPicture: true })
+      this.createSourceElement(source, {
+        forPicture: true,
+        baseUrl: options.baseUrl
+      })
     );
 
-    const image = this.createImage(fallback, options);
+    const fallbackUrl = this.resolve(fallback, options);
+    const image = this.createImage(fallback, {
+      ...options,
+      deferSrc: true
+    });
     const picture = document.createElement("picture");
 
     for (const element of sourceElements) {
@@ -637,6 +648,9 @@ export class MediaSourceHelper {
     }
 
     picture.appendChild(image);
+
+    // Set last, otherwise the fallback is downloaded as well.
+    image.src = fallbackUrl;
 
     this.createdElements.add(picture);
 
@@ -738,9 +752,10 @@ export class MediaSourceHelper {
 
     document.head.appendChild(link);
 
+    // If the old link was removed from the page, keep its other users.
     PRELOAD_LINKS.set(key, {
       link,
-      owners: new Set([this])
+      owners: new Set([...(existing?.owners ?? []), this])
     });
 
     this.preloadKeys.add(key);
@@ -749,11 +764,55 @@ export class MediaSourceHelper {
   }
 
   /*
+   * Downloads an audio or video file before it is needed.
+   * preload() cannot do this reliably: browsers largely ignore
+   * <link rel="preload"> for audio and video.
+   *
+   * Returns { element, ready }. Play that same element later.
+   * ready resolves to true (can play), or false (error or timeout).
+   * Some phones delay loading until the visitor has touched the page.
+   */
+  preloadMedia(src, { type = "audio", timeoutMs = 15000, ...options } = {}) {
+    if (type !== "audio" && type !== "video") {
+      throw new TypeError('preloadMedia() type must be "audio" or "video".');
+    }
+
+    const element = this.#createElement(type, src, {
+      ...options,
+      preload: "auto"
+    });
+
+    const ready = new Promise((resolve) => {
+      let timer = null;
+
+      const finish = (value) => {
+        clearTimeout(timer);
+        element.removeEventListener("canplaythrough", onReady);
+        element.removeEventListener("error", onError);
+        element.removeEventListener("emptied", onError);
+        resolve(value);
+      };
+
+      const onReady = () => finish(true);
+      const onError = () => finish(false);
+
+      element.addEventListener("canplaythrough", onReady);
+      element.addEventListener("error", onError);
+      element.addEventListener("emptied", onError);
+      timer = setTimeout(() => finish(false), timeoutMs);
+    });
+
+    element.load();
+
+    return { element, ready };
+  }
+
+  /*
    * Lets go of a preload. The link itself is removed only when no
    * other MediaSourceHelper still uses it.
    */
   removePreload(src, options = {}) {
-    if (typeof document === "undefined") {
+    if (this.destroyed || typeof document === "undefined") {
       return false;
     }
 
@@ -813,6 +872,10 @@ export class MediaSourceHelper {
       element.removeAttribute("srcset");
     } else if (tag === "PICTURE") {
       for (const source of element.querySelectorAll("source")) {
+        if (revokeObjectUrl) {
+          revokeIfBlobUrl(source.getAttribute("srcset")?.split(/\s+/)[0]);
+        }
+
         source.removeAttribute("srcset");
       }
 
