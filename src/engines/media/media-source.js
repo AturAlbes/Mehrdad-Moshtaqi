@@ -3,7 +3,7 @@
 /*
  * Mehrdad Moshtaqi Website
  * Media Source
- * Version: 1.4.1
+ * Version: 1.4.2
  *
  * Resolves, validates and prepares media sources.
  * Does not autoplay or download media by itself.
@@ -133,20 +133,143 @@ const isProtocolRelative = (value) =>
 const MIME_PATTERN =
   /^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+(?:\s*;\s*[^;\s]+(?:\s*=\s*(?:"[^"]*"|[^;\s]+))?)*$/i;
 
+/*
+ * Extracts the supplied MIME value.
+ * Invalid non-empty MIME values are rejected instead of silently ignored.
+ */
 const getSourceMimeType = (source) => {
   const value =
     source?.mimeType ||
     source?.mime ||
-    (typeof source?.type === "string" &&
-    source.type.includes("/")
-      ? source.type
-      : "");
+    (
+      typeof source?.type === "string" &&
+      source.type.includes("/")
+        ? source.type
+        : ""
+    );
 
   const mime = cleanString(value);
 
-  return mime && MIME_PATTERN.test(mime)
-    ? mime
-    : "";
+  if (!mime) {
+    return "";
+  }
+
+  if (
+    hasControlCharacters(mime) ||
+    !MIME_PATTERN.test(mime)
+  ) {
+    throw new TypeError(
+      `Invalid media MIME type: ${mime}`
+    );
+  }
+
+  return mime;
+};
+
+/*
+ * Codec values are supplied without the surrounding quotes.
+ *
+ * Examples:
+ *   vp9
+ *   avc1.42E01E
+ *   mp4a.40.2
+ *   vp09.00.10.08, opus
+ */
+const normalizeCodecs = (value) => {
+const normalizeCodecs = (value) => {
+  if (value === undefined || value === null) {
+    return "";
+  }
+
+  if (typeof value !== "string") {
+    throw new TypeError(
+      "Media codecs must be provided as a string."
+    );
+  }
+
+  const codecs = value.trim();
+
+  if (!codecs) {
+    return "";
+  }
+
+  if (
+    hasControlCharacters(codecs) ||
+    !/^[a-z0-9._-]+(?:\s*,\s*[a-z0-9._-]+)*$/i.test(codecs)
+  ) {
+    throw new TypeError(
+      `Invalid media codecs value: ${codecs}`
+    );
+  }
+
+  const normalized = codecs
+    .split(",")
+    .map(item => item.trim())
+    .join(", ");
+
+  return normalized;
+};
+
+/*
+ * Preserves an existing codecs parameter.
+ * Adds a separate codecs option only when MIME has none.
+ * Conflicting codec declarations are rejected.
+ */
+const buildSourceMimeType = (source) => {
+  const mime = getSourceMimeType(source);
+
+  const suppliedCodecs = normalizeCodecs(
+    source.codecs
+  );
+
+  if (!mime) {
+    if (suppliedCodecs) {
+      throw new TypeError(
+        "Codecs cannot be specified without a MIME type."
+      );
+    }
+
+    return "";
+  }
+
+  const codecsMatches = [
+    ...mime.matchAll(
+      /;\s*codecs\s*=\s*(?:"([^"]*)"|([^;\s]+))/gi
+    )
+  ];
+
+  if (codecsMatches.length > 1) {
+    throw new TypeError(
+      "The MIME type contains more than one codecs parameter."
+    );
+  }
+
+  if (codecsMatches.length === 1) {
+    const match = codecsMatches[0];
+
+    const embeddedCodecs = normalizeCodecs(
+      match[1] !== undefined
+        ? match[1]
+        : match[2]
+    );
+
+    if (
+      suppliedCodecs &&
+      suppliedCodecs !== embeddedCodecs
+    ) {
+      throw new TypeError(
+        "The separate codecs value conflicts with the MIME codecs parameter."
+      );
+    }
+
+    return mime;
+  }
+
+  if (!suppliedCodecs) {
+    return mime;
+  }
+
+  return `${mime}; codecs="${suppliedCodecs}"`;
 };
 
 export class MediaSourceHelper {
@@ -649,7 +772,12 @@ export class MediaSourceHelper {
       );
     }
 
-    const mimeType = getSourceMimeType(source);
+    /*
+     * MIME and codecs are combined safely.
+     * Existing MIME codecs are preserved.
+     * Separate codecs are appended only when needed.
+     */
+    const mimeType = buildSourceMimeType(source);
 
     if (mimeType) {
       element.type = mimeType;
@@ -816,77 +944,86 @@ export class MediaSourceHelper {
   }
 
   preloadMedia(
+  src,
+  { type = "audio", timeoutMs = 15000, ...options } = {}
+) {
+  this.#assertActive();
+
+  if (typeof document === "undefined") {
+    return Promise.resolve(null);
+  }
+
+  if (type !== "audio" && type !== "video") {
+    throw new TypeError(
+      "preloadMedia type must be audio or video."
+    );
+  }
+
+  const element = this.#createElement(
+    type,
     src,
-    { type = "audio", timeoutMs = 15000, ...options } = {}
-  ) {
-    this.#assertActive();
-
-    if (typeof document === "undefined") {
-      return Promise.resolve(null);
+    {
+      ...options,
+      preload: "auto"
     }
+  );
 
-    if (type !== "audio" && type !== "video") {
-      throw new TypeError(
-        "preloadMedia type must be audio or video."
-      );
-    }
+  return new Promise(resolve => {
+    let finished = false;
 
-    const element = this.#createElement(
-      type,
-      src,
-      {
-        ...options,
-        preload: "auto"
+    const cleanup = () => {
+      clearTimeout(timer);
+      element.removeEventListener("canplaythrough", onReady);
+      element.removeEventListener("loadedmetadata", onReady);
+      element.removeEventListener("error", onError);
+    };
+
+    const finish = value => {
+      if (finished) {
+        return;
       }
+
+      finished = true;
+      cleanup();
+
+      if (value === null) {
+        try {
+          this.release(element);
+        } catch {
+          // Ignore release errors during failed preload.
+        }
+      }
+
+      resolve(value);
+    };
+
+    const onReady = () => finish(element);
+    const onError = () => finish(null);
+
+    const timer = setTimeout(
+      () => finish(null),
+      timeoutMs
     );
 
-    return new Promise(resolve => {
-      let finished = false;
-
-      const cleanup = () => {
-        clearTimeout(timer);
-        element.removeEventListener("canplaythrough", onReady);
-        element.removeEventListener("loadedmetadata", onReady);
-        element.removeEventListener("error", onError);
-      };
-
-      const finish = value => {
-        if (finished) {
-          return;
-        }
-
-        finished = true;
-        cleanup();
-        resolve(value);
-      };
-
-      const onReady = () => finish(element);
-      const onError = () => finish(null);
-
-      const timer = setTimeout(
-        () => finish(null),
-        timeoutMs
-      );
-
-      element.addEventListener("canplaythrough", onReady, {
-        once: true
-      });
-
-      element.addEventListener("loadedmetadata", onReady, {
-        once: true
-      });
-
-      element.addEventListener("error", onError, {
-        once: true
-      });
-
-      try {
-        element.load();
-      } catch {
-        finish(null);
-      }
+    element.addEventListener("canplaythrough", onReady, {
+      once: true
     });
-  }
+
+    element.addEventListener("loadedmetadata", onReady, {
+      once: true
+    });
+
+    element.addEventListener("error", onError, {
+      once: true
+    });
+
+    try {
+      element.load();
+    } catch {
+      finish(null);
+    }
+  });
+}
 
   removePreload(src, options = {}) {
     this.#assertActive();
@@ -900,47 +1037,49 @@ export class MediaSourceHelper {
   }
 
   release(element, { revokeObjectUrl = false } = {}) {
-    this.#assertActive();
+  this.#assertActive();
 
-    if (!element || !this.createdElements.has(element)) {
-      return false;
-    }
-
-    this.createdElements.delete(element);
-
-    const elements = element.tagName === "PICTURE"
-      ? [
-          ...element.querySelectorAll("img, source"),
-          element
-        ]
-      : [element];
-
-    for (const item of elements) {
-      if (
-        revokeObjectUrl &&
-        item.src
-      ) {
-        revokeIfBlobUrl(item.src);
-      }
-
-      if (
-        item.tagName === "AUDIO" ||
-        item.tagName === "VIDEO"
-      ) {
-        try {
-          item.pause();
-          item.removeAttribute("src");
-          item.load();
-        } catch {
-          // Ignore media cleanup errors.
-        }
-      }
-
-      item.remove();
-    }
-
-    return true;
+  if (!element || !this.createdElements.has(element)) {
+    return false;
   }
+
+  this.createdElements.delete(element);
+
+  const elements = element.tagName === "PICTURE"
+    ? [
+        ...element.querySelectorAll("img, source"),
+        element
+      ]
+    : [element];
+
+  for (const item of elements) {
+    this.createdElements.delete(item);
+
+    if (
+      revokeObjectUrl &&
+      item.src
+    ) {
+      revokeIfBlobUrl(item.src);
+    }
+
+    if (
+      item.tagName === "AUDIO" ||
+      item.tagName === "VIDEO"
+    ) {
+      try {
+        item.pause();
+        item.removeAttribute("src");
+        item.load();
+      } catch {
+        // Ignore media cleanup errors.
+      }
+    }
+
+    item.remove();
+  }
+
+  return true;
+}
 
   destroy() {
     if (this.destroyed) {
