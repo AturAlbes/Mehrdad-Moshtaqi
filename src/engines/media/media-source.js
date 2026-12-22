@@ -1,5 +1,7 @@
 
 
+
+
 /*
  * Mehrdad Moshtaqi Website
  * Media Source
@@ -741,58 +743,74 @@ export class MediaSourceHelper {
   }
 
   createSourceElement(
-    source,
-    { forPicture = false, baseUrl } = {}
-  ) {
-    this.#assertActive();
+  createSourceElement(
+  source,
+  { forPicture = false, baseUrl } = {}
+) {
+  this.#assertActive();
 
-    if (typeof document === "undefined") {
-      throw new Error(
-        "Source elements require a browser."
-      );
-    }
-
-    if (!isObject(source)) {
-      throw new TypeError(
-        "Source configuration must be an object."
-      );
-    }
-
-    const element = document.createElement("source");
-
-    if (forPicture) {
-      element.srcset = this.resolveSrcset(
-        source.srcset || source.src,
-        { baseUrl }
-      );
-    } else {
-      element.src = this.resolve(
-        source.src,
-        { baseUrl }
-      );
-    }
-
-    /*
-     * MIME and codecs are combined safely.
-     * Existing MIME codecs are preserved.
-     * Separate codecs are appended only when needed.
-     */
-    const mimeType = buildSourceMimeType(source);
-
-    if (mimeType) {
-      element.type = mimeType;
-    }
-
-    if (source.media) {
-      element.media = cleanString(source.media);
-    }
-
-    if (source.sizes) {
-      element.sizes = cleanString(source.sizes);
-    }
-
-    return element;
+  if (typeof document === "undefined") {
+    throw new Error(
+      "Source elements require a browser."
+    );
   }
+
+  if (!isObject(source)) {
+    throw new TypeError(
+      "Source configuration must be an object."
+    );
+  }
+
+  const hasSrc = cleanString(source.src) !== "";
+  const hasSrcset = cleanString(source.srcset) !== "";
+
+  if (forPicture && !hasSrcset && !hasSrc) {
+    throw new TypeError(
+      "A picture source requires a srcset or src value."
+    );
+  }
+
+  if (!forPicture && !hasSrc) {
+    throw new TypeError(
+      "A source element requires a src value."
+    );
+  }
+
+  const element = document.createElement("source");
+
+  if (forPicture) {
+    element.srcset = this.resolveSrcset(
+      source.srcset || source.src,
+      { baseUrl }
+    );
+  } else {
+    element.src = this.resolve(
+      source.src,
+      { baseUrl }
+    );
+  }
+
+  /*
+   * MIME and codecs are combined safely.
+   * Existing MIME codecs are preserved.
+   * Separate codecs are appended only when needed.
+   */
+  const mimeType = buildSourceMimeType(source);
+
+  if (mimeType) {
+    element.type = mimeType;
+  }
+
+  if (source.media) {
+    element.media = cleanString(source.media);
+  }
+
+  if (source.sizes) {
+    element.sizes = cleanString(source.sizes);
+  }
+
+  return element;
+}
 
   createPicture(sources, fallback, options = {}) {
     this.#assertActive();
