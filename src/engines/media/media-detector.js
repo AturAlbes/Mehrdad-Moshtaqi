@@ -2,7 +2,7 @@
 /*
  * Mehrdad Moshtaqi Website
  * Media Format Detector
- * Version: 1.4.0
+ * Version: 1.4.1
  *
  * Identifies media formats and checks browser-native capabilities.
  *
@@ -157,7 +157,13 @@ const GENERIC_MIME_TYPES = new Set([
 ]);
 
 // Extensions whose container may hold either audio or video.
-const SHARED_EXTENSIONS = new Set(["mp4", "webm", "ogg", "3gp", "3g2"]);
+const SHARED_EXTENSIONS = new Set([
+  "mp4",
+  "webm",
+  "ogg",
+  "3gp",
+  "3g2"
+]);
 
 /*
  * Containers that can hold audio OR video, for example a .webm file
@@ -236,13 +242,17 @@ function canonicalizeMimeType(value) {
 }
 
 function getMimeFamily(value) {
-  const essence = getMimeEssence(canonicalizeMimeType(value));
+  const essence = getMimeEssence(
+    canonicalizeMimeType(value)
+  );
 
   return MIME_FAMILIES[essence] || essence;
 }
 
 function getMimeKind(mimeType) {
-  const essence = getMimeEssence(canonicalizeMimeType(mimeType));
+  const essence = getMimeEssence(
+    canonicalizeMimeType(mimeType)
+  );
 
   if (
     HLS_MIME_TYPES.has(essence) ||
@@ -327,7 +337,10 @@ function isValidOverride(value) {
     value === null;
 }
 
-function interpretCanPlayType(result, treatMaybeAsSupported) {
+function interpretCanPlayType(
+  result,
+  treatMaybeAsSupported
+) {
   if (result === "probably") {
     return true;
   }
@@ -351,11 +364,12 @@ export class MediaDetector {
 
     this.imageSupportOverrides = new Map();
     this.imageProbeCache = new Map();
+    this.imageProbePromises = new Map();
     this.imageProbeSources = new Map();
     this.canPlayCache = new Map();
 
-    // Only an omitted option means "no overrides".
-    // null, false, arrays and other values are rejected.
+    this.destroyed = false;
+
     const overrides = options.imageSupport === undefined
       ? {}
       : options.imageSupport;
@@ -374,8 +388,6 @@ export class MediaDetector {
       this.setImageSupport(mime, supported);
     }
 
-    // Optional tiny test images, used to check image formats by
-    // really loading them: { "image/avif": "/test/tiny.avif" }
     const probeSources = options.imageProbeSources === undefined
       ? {}
       : options.imageProbeSources;
@@ -403,13 +415,14 @@ export class MediaDetector {
     const extension = String(
       value.extension ||
       getExtension(value.src || value.url)
-    ).trim().toLowerCase().replace(/^\./, "");
+    )
+      .trim()
+      .toLowerCase()
+      .replace(/^\./, "");
 
     const definition =
       FORMAT_DEFINITIONS[extension] || null;
 
-    // "type" may be a kind ("audio") or a MIME type ("audio/mpeg"),
-    // like the type attribute of an HTML <source> element.
     const rawType = String(value.type || "").trim();
     const typeIsMime = rawType.includes("/");
 
@@ -419,7 +432,9 @@ export class MediaDetector {
       (typeIsMime ? rawType : "")
     );
 
-    const suppliedMime = GENERIC_MIME_TYPES.has(getMimeEssence(declaredMime))
+    const suppliedMime = GENERIC_MIME_TYPES.has(
+      getMimeEssence(declaredMime)
+    )
       ? ""
       : declaredMime;
 
@@ -434,14 +449,45 @@ export class MediaDetector {
       definition?.mimeType ||
       null;
 
-    // "music.webm" or "music.mp4" declared as audio is valid audio.
+    /*
+     * Shared containers can be used by audio and video assets.
+     * The declared asset kind determines which media MIME is passed
+     * to the browser, provided the MIME and extension identify
+     * the same shared container family.
+     */
     if (
-      !suppliedMime &&
       mimeType &&
+      (explicitKind === "audio" || explicitKind === "video") &&
       SHARED_EXTENSIONS.has(extension) &&
-      (explicitKind === "audio" || explicitKind === "video")
+      MIME_FAMILIES[getMimeEssence(mimeType)]
     ) {
-      mimeType = `${explicitKind}/${mimeType.split("/")[1]}`;
+      const family = MIME_FAMILIES[getMimeEssence(mimeType)];
+
+      const familyMime = {
+        mp4: {
+          audio: "audio/mp4",
+          video: "video/mp4"
+        },
+        webm: {
+          audio: "audio/webm",
+          video: "video/webm"
+        },
+        ogg: {
+          audio: "audio/ogg",
+          video: "video/ogg"
+        },
+        "3gpp": {
+          audio: "audio/3gpp",
+          video: "video/3gpp"
+        },
+        "3gpp2": {
+          audio: "audio/3gpp2",
+          video: "video/3gpp2"
+        }
+      };
+
+      mimeType =
+        familyMime[family]?.[explicitKind] || mimeType;
     }
 
     const canonicalMimeType = mimeType
@@ -452,7 +498,6 @@ export class MediaDetector {
       ? getMimeKind(mimeType)
       : null;
 
-    // An HLS / DASH address may be declared as "audio" or "video".
     const isAvStream =
       mimeKind === "stream" &&
       (explicitKind === "audio" || explicitKind === "video");
@@ -496,9 +541,10 @@ export class MediaDetector {
       !format.mimeMatchesExtension ||
       !format.kindMatchesMime;
 
-    const supported = mismatch ? false : this.#supportFor(format);
+    const supported = mismatch
+      ? false
+      : this.#supportFor(format);
 
-    // "maybe" from the browser: still unknown, but better than no answer.
     const likely =
       supported === null &&
       (format.kind === "audio" || format.kind === "video") &&
@@ -516,11 +562,6 @@ export class MediaDetector {
     };
   }
 
-  /*
-   * Same as detect(), but when the quick answer is "unknown" it
-   * asks the slower browser APIs (ImageDecoder, test-image loading,
-   * MediaCapabilities for audio).
-   */
   async detectAsync(source) {
     const result = this.detect(source);
 
@@ -546,18 +587,10 @@ export class MediaDetector {
     return result;
   }
 
-  /*
-   * Picks the best file from a list of candidates, looking only at
-   * files the browser can play, then at their rank.
-   *
-   * Returns { source, result } or null.
-   * By default, files with unknown support are skipped. Pass
-   * { allowUnknown: true } to use them as a fallback.
-   *
-   * Tip for images: modern formats (avif, webp, jxl) stay "unknown"
-   * until you call getImageCapabilities() or setImageSupport().
-   */
-  pickBestSource(candidates, { allowUnknown = false } = {}) {
+  pickBestSource(
+    candidates,
+    { allowUnknown = false } = {}
+  ) {
     const list = Array.from(candidates || []).map(source => ({
       source,
       result: this.detect(source)
@@ -567,18 +600,17 @@ export class MediaDetector {
       result.valid &&
       (
         result.supported === true ||
-        result.likely ||
         (allowUnknown && result.supported === null)
       )
     );
 
     usable.sort((a, b) => {
-      const level = ({ result }) =>
-        result.supported === true ? 2 : result.likely ? 1 : 0;
+      const confirmed =
+        Number(b.result.supported === true) -
+        Number(a.result.supported === true);
 
-      const confirmed = level(b) - level(a);
-
-      return confirmed || b.result.rank - a.result.rank;
+      return confirmed ||
+        b.result.rank - a.result.rank;
     });
 
     return usable[0] || null;
@@ -599,17 +631,13 @@ export class MediaDetector {
   }
 
   /*
-   * Deprecated: this returns the format catalogue, not a list of
-   * formats confirmed to work in the current browser.
-   * Use getConfirmedFormats() for that.
+   * Deprecated:
+   * Returns known formats, not confirmed browser support.
    */
   getSupportedFormats(kind = null) {
     return this.getKnownFormats(kind);
   }
 
-  /*
-   * Formats whose support was confirmed (true) in this browser.
-   */
   async getConfirmedFormats(kind = null) {
     const formats = this.getKnownFormats(kind);
 
@@ -696,15 +724,12 @@ export class MediaDetector {
         format.codecs
       );
 
-      // The browser cannot play it natively, but a script library
-      // may still be able to. That is "unknown", not "rejected".
       return native === false ? null : native;
     }
 
     return null;
   }
 
-  // Returns "probably", "maybe", "" or null (cannot be checked).
   #queryCanPlayType(kind, mimeType, codecs) {
     const element = this.getMediaElement(kind);
 
@@ -716,7 +741,10 @@ export class MediaDetector {
       return null;
     }
 
-    const fullType = buildCodecMimeType(mimeType, codecs);
+    const fullType = buildCodecMimeType(
+      mimeType,
+      codecs
+    );
 
     if (!fullType) {
       return null;
@@ -756,7 +784,6 @@ export class MediaDetector {
     );
   }
 
-  // Native-only answer: true, false, or null if it cannot be checked.
   #queryNativeStream(mimeType, codecs) {
     const essence = getMimeEssence(mimeType);
 
@@ -800,27 +827,23 @@ export class MediaDetector {
       return true;
     }
 
-    // Results of earlier probes are remembered here.
     if (this.imageProbeCache.has(essence)) {
       return this.imageProbeCache.get(essence);
     }
 
-    /*
-     * Do not use CSS.supports() as proof of image decoding.
-     * Modern image formats remain unknown until they are probed
-     * (probeImageSupport) or set by hand (setImageSupport).
-     */
     return null;
   }
 
   /*
-   * Checks an image format with real browser tools:
-   * 1. ImageDecoder.isTypeSupported (if the browser has it)
-   * 2. loading a tiny test image, if one was registered with
-   *    setImageProbeSource()
-   * Definite answers (true / false) are remembered.
+   * Concurrent probes for the same MIME type share one Promise.
+   * Completed results are cached. Destroying the detector prevents
+   * an in-flight probe from repopulating its cache.
    */
   async probeImageSupport(mimeType) {
+    if (this.destroyed) {
+      return null;
+    }
+
     const essence = getMimeEssence(
       canonicalizeMimeType(mimeType)
     );
@@ -833,11 +856,36 @@ export class MediaDetector {
 
     const known = this.canDisplayImage(essence);
 
-    // A test image registered later may overturn a cached "false".
     if (known !== null) {
       return known;
     }
 
+    const existing = this.imageProbePromises.get(essence);
+
+    if (existing) {
+      return existing;
+    }
+
+    const promise = this.#performImageProbe(essence);
+
+    this.imageProbePromises.set(essence, promise);
+
+    try {
+      const result = await promise;
+
+      if (!this.destroyed && result !== null) {
+        this.imageProbeCache.set(essence, result);
+      }
+
+      return this.destroyed ? null : result;
+    } finally {
+      if (this.imageProbePromises.get(essence) === promise) {
+        this.imageProbePromises.delete(essence);
+      }
+    }
+  }
+
+  async #performImageProbe(essence) {
     let result = null;
 
     if (
@@ -856,21 +904,18 @@ export class MediaDetector {
       }
     }
 
-    // ImageDecoder and <img> can differ, so a "no" is double-checked.
-    if (result !== true && this.imageProbeSources.has(essence)) {
+    if (
+      result !== true &&
+      this.imageProbeSources.has(essence)
+    ) {
       result = await this.#probeImageByLoading(
         this.imageProbeSources.get(essence)
       );
     }
 
-    if (result !== null) {
-      this.imageProbeCache.set(essence, result);
-    }
-
     return result;
   }
 
-  // Backward-compatible name.
   async probeImageDecoderSupport(mimeType) {
     return this.probeImageSupport(mimeType);
   }
@@ -896,19 +941,27 @@ export class MediaDetector {
         resolve(value);
       };
 
-      const timer = setTimeout(() => finish(null), timeoutMs);
+      const timer = setTimeout(
+        () => finish(null),
+        timeoutMs
+      );
 
-      image.onload = () => finish(image.naturalWidth > 0);
-      image.onerror = () => finish(false);
+      image.onload = () => {
+        finish(image.naturalWidth > 0);
+      };
+
+      image.onerror = () => {
+        finish(false);
+      };
+
       image.src = src;
     });
   }
 
-  /*
-   * Audio check through the MediaCapabilities API.
-   * Returns true / false, or null if the browser cannot say.
-   */
-  async probeAudioCapabilities(mimeType, codecs = null) {
+  async probeAudioCapabilities(
+    mimeType,
+    codecs = null
+  ) {
     const capabilities =
       typeof navigator !== "undefined"
         ? navigator.mediaCapabilities
@@ -940,8 +993,10 @@ export class MediaDetector {
         return null;
       }
 
-      // Without codecs, a "no" is not reliable.
-      if (!info.supported && !/codecs\s*=/i.test(contentType)) {
+      if (
+        !info.supported &&
+        !/codecs\s*=/i.test(contentType)
+      ) {
         return null;
       }
 
@@ -981,10 +1036,6 @@ export class MediaDetector {
     return this;
   }
 
-  /*
-   * Registers the URL (or data URI) of a tiny, valid test image of
-   * the given type. Used when ImageDecoder is not available.
-   */
   setImageProbeSource(mimeType, src) {
     const essence = getMimeEssence(
       canonicalizeMimeType(mimeType)
@@ -1002,7 +1053,11 @@ export class MediaDetector {
       );
     }
 
-    this.imageProbeSources.set(essence, src.trim());
+    this.imageProbeSources.set(
+      essence,
+      src.trim()
+    );
+
     this.imageProbeCache.delete(essence);
 
     return this;
@@ -1068,7 +1123,6 @@ export class MediaDetector {
         typeof MediaSource !== "undefined" ||
         typeof ManagedMediaSource !== "undefined",
 
-      // Native playback only. A script library may do better.
       nativeHls: this.#queryNativeStream(
         "application/vnd.apple.mpegurl"
       ),
@@ -1080,10 +1134,18 @@ export class MediaDetector {
   }
 
   destroy() {
+    if (this.destroyed) {
+      return;
+    }
+
+    this.destroyed = true;
+
     this.audioElement = null;
     this.videoElement = null;
+
     this.imageSupportOverrides.clear();
     this.imageProbeCache.clear();
+    this.imageProbePromises.clear();
     this.imageProbeSources.clear();
     this.canPlayCache.clear();
   }
