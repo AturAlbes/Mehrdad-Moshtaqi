@@ -1,14 +1,15 @@
 
+
 /*
  * Mehrdad Moshtaqi Website
  * Media Source
- * Version: 1.4.0
+ * Version: 1.4.1
  *
  * Resolves, validates and prepares media sources.
  * Does not autoplay or download media by itself.
  *
  * Naming note:
- * The class is now called MediaSourceHelper, because "MediaSource" is
+ * The class is called MediaSourceHelper, because "MediaSource" is
  * also the name of a built-in browser tool used by streaming libraries.
  * The old name still works as an alias:
  *   import { MediaSource } from "./media-source.js";
@@ -28,8 +29,6 @@ const MEDIA_TAGS = new Map([
   ["video", "video"]
 ]);
 
-// Values a media element understands. The manifest value "eager"
-// has no element equivalent and is treated as "auto".
 const PRELOAD_VALUES = new Set([
   "none",
   "metadata",
@@ -37,47 +36,48 @@ const PRELOAD_VALUES = new Set([
 ]);
 
 const PRELOAD_DESTINATIONS = new Set([
-  "image",
   "audio",
-  "video",
+  "document",
   "fetch",
   "font",
+  "image",
   "script",
-  "style"
+  "style",
+  "track",
+  "video",
+  "worker"
 ]);
 
 const LOCAL_HOSTNAMES = new Set([
   "localhost",
   "127.0.0.1",
-  "[::1]"
+  "::1"
 ]);
 
-/*
- * Preload links are shared by all MediaSourceHelper objects, so each
- * link remembers which objects use it. It is removed only when the
- * last one lets go.
- * key -> { link, owners: Set<MediaSourceHelper> }
- */
 const PRELOAD_LINKS = new Map();
+
+const cleanString = (value) =>
+  typeof value === "string" ? value.trim() : "";
 
 const isObject = (value) =>
   value !== null &&
   typeof value === "object" &&
   !Array.isArray(value);
 
-const cleanString = (value) =>
-  typeof value === "string" ? value.trim() : "";
-
-const toInputString = (value) =>
-  typeof URL !== "undefined" && value instanceof URL
-    ? value.href
-    : cleanString(value);
-
-const isProtocolRelative = (value) =>
-  value.startsWith("//");
-
 const hasControlCharacters = (value) =>
   /[\u0000-\u001F\u007F]/.test(value);
+
+const toInputString = (value) => {
+  if (typeof value === "string") {
+    return value.trim();
+  }
+
+  if (value instanceof URL) {
+    return value.href;
+  }
+
+  return "";
+};
 
 const normalizeProtocol = (value) => {
   const protocol = cleanString(value).toLowerCase();
@@ -127,39 +127,26 @@ const revokeIfBlobUrl = (value) => {
   }
 };
 
+const isProtocolRelative = (value) =>
+  value.startsWith("//");
+
 const MIME_PATTERN =
-  /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*(\s*;.*)?$/;
+  /^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+(?:\s*;\s*[^;\s]+(?:\s*=\s*(?:"[^"]*"|[^;\s]+))?)*$/i;
 
-/*
- * Returns the MIME type to put in a <source type="..."> attribute,
- * or "" if the source has none.
- * - mimeType / mime is used first
- * - `type` is used only if it really is a MIME type ("audio/mpeg"),
- *   never if it is just a media kind ("audio")
- * - codecs are added when given separately
- */
 const getSourceMimeType = (source) => {
-  const mime = cleanString(
-    source.mimeType || source.mime
-  ).toLowerCase();
+  const value =
+    source?.mimeType ||
+    source?.mime ||
+    (typeof source?.type === "string" &&
+    source.type.includes("/")
+      ? source.type
+      : "");
 
-  const declared = cleanString(source.type).toLowerCase();
+  const mime = cleanString(value);
 
-  const base = MIME_PATTERN.test(mime)
+  return mime && MIME_PATTERN.test(mime)
     ? mime
-    : MIME_PATTERN.test(declared)
-      ? declared
-      : "";
-
-  if (!base) {
-    return "";
-  }
-
-  const codecs = cleanString(source.codecs);
-
-  return codecs && !/codecs\s*=/i.test(base)
-    ? `${base}; codecs="${codecs}"`
-    : base;
+    : "";
 };
 
 export class MediaSourceHelper {
@@ -197,7 +184,6 @@ export class MediaSourceHelper {
     for (const item of merged.allowedProtocols) {
       const protocol = normalizeProtocol(item);
 
-      // Only web protocols can ever be allowed.
       if (!ALLOWED_PROTOCOLS.has(protocol)) {
         throw new TypeError(
           `The protocol "${item}" cannot be allowed. Choose from: http, https, blob.`
@@ -271,9 +257,6 @@ export class MediaSourceHelper {
     }
   }
 
-  /*
-   * Number of elements created here and not released yet.
-   */
   getActiveCount() {
     return this.createdElements.size;
   }
@@ -295,8 +278,6 @@ export class MediaSourceHelper {
       );
     }
 
-    // Browsers read a backslash as a slash, so "/\\evil.com/a.mp3"
-    // would silently become the protocol-relative "//evil.com/a.mp3".
     if (input.includes("\\")) {
       throw new TypeError(
         "Media source URL contains a backslash. Use forward slashes."
@@ -319,12 +300,14 @@ export class MediaSourceHelper {
     }
 
     let url;
+    let resolutionBase;
 
     try {
-      url = new URL(
-        input,
+      resolutionBase = new URL(
         options.baseUrl || this.options.baseUrl
       );
+
+      url = new URL(input, resolutionBase);
     } catch {
       throw new TypeError(
         "Media source URL is invalid."
@@ -347,8 +330,6 @@ export class MediaSourceHelper {
       );
     }
 
-    // An insecure address on a secure page is blocked or rewritten
-    // by browsers, which would look like a silently missing file.
     if (
       url.protocol === "http:" &&
       this.baseProtocol === "https:" &&
@@ -360,7 +341,6 @@ export class MediaSourceHelper {
       );
     }
 
-    // blob: addresses are created by the page itself.
     const isBlob = url.protocol === "blob:";
 
     if (
@@ -374,10 +354,14 @@ export class MediaSourceHelper {
       );
     }
 
+    /*
+     * basePath is evaluated against the effective base URL used
+     * for this resolution, including a per-call baseUrl override.
+     */
     if (
       this.options.basePath &&
       !isBlob &&
-      url.origin === this.baseOrigin
+      url.origin === resolutionBase.origin
     ) {
       let decodedPath;
 
@@ -417,6 +401,12 @@ export class MediaSourceHelper {
   /*
    * Resolves a srcset text such as "a.avif 1x, b.avif 2x".
    * Every address is checked. Addresses must not contain commas.
+   *
+   * This helper accepts one descriptor per candidate:
+   * - positive integer width descriptors, e.g. 640w
+   * - positive density descriptors, e.g. 1x or 1.5x
+   *
+   * Width and density descriptors cannot be mixed.
    */
   resolveSrcset(srcset, options = {}) {
     const text = cleanString(srcset);
@@ -434,23 +424,96 @@ export class MediaSourceHelper {
       throw new TypeError("A srcset value is required.");
     }
 
-    return candidates
-      .map((candidate) => {
-        const [url, ...descriptors] =
-          candidate.split(/\s+/);
+    const seenDescriptors = new Set();
+    let descriptorKind = null;
+    let hasDescriptorlessCandidate = false;
 
-        for (const descriptor of descriptors) {
-          if (!/^\d+(\.\d+)?[wx]$/i.test(descriptor)) {
-            throw new TypeError(
-              `Invalid srcset descriptor: ${descriptor}`
-            );
-          }
+    const resolved = candidates.map((candidate) => {
+      const parts = candidate.split(/\s+/);
+      const url = parts.shift();
+      const descriptors = parts;
+
+      if (descriptors.length > 1) {
+        throw new TypeError(
+          `A srcset candidate may contain only one descriptor: ${candidate}`
+        );
+      }
+
+      if (descriptors.length === 0) {
+        if (hasDescriptorlessCandidate || candidates.length > 1) {
+          throw new TypeError(
+            "Descriptorless srcset candidates cannot be combined with other candidates."
+          );
         }
 
-        return [this.resolve(url, options), ...descriptors]
-          .join(" ");
-      })
-      .join(", ");
+        hasDescriptorlessCandidate = true;
+      } else {
+        const descriptor = descriptors[0];
+
+        const widthMatch = descriptor.match(
+          /^([1-9]\d*)w$/i
+        );
+
+        const densityMatch = descriptor.match(
+          /^(?:(\d+(?:\.\d+)?)|(\.\d+))x$/i
+        );
+
+        let currentKind;
+        let numericValue;
+
+        if (widthMatch) {
+          currentKind = "w";
+          numericValue = Number(widthMatch[1]);
+        } else if (densityMatch) {
+          currentKind = "x";
+          numericValue = Number(
+            densityMatch[1] || densityMatch[2]
+          );
+        } else {
+          throw new TypeError(
+            `Invalid srcset descriptor: ${descriptor}`
+          );
+        }
+
+        if (
+          !Number.isFinite(numericValue) ||
+          numericValue <= 0
+        ) {
+          throw new TypeError(
+            `Srcset descriptor must be greater than zero: ${descriptor}`
+          );
+        }
+
+        if (
+          descriptorKind &&
+          descriptorKind !== currentKind
+        ) {
+          throw new TypeError(
+            "Width and density descriptors cannot be mixed in one srcset."
+          );
+        }
+
+        descriptorKind = currentKind;
+
+        const normalizedDescriptor =
+          `${numericValue}${currentKind}`;
+
+        if (seenDescriptors.has(normalizedDescriptor)) {
+          throw new TypeError(
+            `Duplicate srcset descriptor: ${descriptor}`
+          );
+        }
+
+        seenDescriptors.add(normalizedDescriptor);
+      }
+
+      return [
+        this.resolve(url, options),
+        ...descriptors
+      ].join(" ");
+    });
+
+    return resolved.join(", ");
   }
 
   createImage(src, options = {}) {
@@ -525,16 +588,11 @@ export class MediaSourceHelper {
       element.muted = options.muted === true;
       element.autoplay = false;
 
-      // Only video elements have playsInline.
       if (type === "video") {
         element.playsInline = options.playsInline !== false;
       }
     }
 
-    // crossOrigin must be set before src.
-    // Audio from another origin that goes through Web Audio is
-    // silent unless it is requested with CORS, so the option
-    // webAudio: true turns that on automatically.
     let crossOrigin = options.crossOrigin;
 
     if (
@@ -550,7 +608,6 @@ export class MediaSourceHelper {
       element.crossOrigin = crossOrigin;
     }
 
-    // createPicture() sets src later, after the <source> list is in place.
     if (!options.deferSrc) {
       element.src = resolved;
     }
@@ -560,13 +617,10 @@ export class MediaSourceHelper {
     return element;
   }
 
-  /*
-   * Creates a <source> element.
-   * By default it is for audio / video (uses src).
-   * With { forPicture: true } it is for <picture> (uses srcset),
-   * because browsers ignore src on a <source> inside <picture>.
-   */
-  createSourceElement(source, { forPicture = false, baseUrl } = {}) {
+  createSourceElement(
+    source,
+    { forPicture = false, baseUrl } = {}
+  ) {
     this.#assertActive();
 
     if (typeof document === "undefined") {
@@ -589,12 +643,12 @@ export class MediaSourceHelper {
         { baseUrl }
       );
     } else {
-      element.src = this.resolve(source.src, { baseUrl });
+      element.src = this.resolve(
+        source.src,
+        { baseUrl }
+      );
     }
 
-    // The type attribute must be a MIME type such as "audio/mpeg".
-    // Registry sources keep the media kind ("audio") in `type`, so the
-    // MIME type is read from mimeType first.
     const mimeType = getSourceMimeType(source);
 
     if (mimeType) {
@@ -627,8 +681,6 @@ export class MediaSourceHelper {
       );
     }
 
-    // Build and check everything first, so a bad entry leaves
-    // nothing half-created behind.
     const sourceElements = sources.map((source) =>
       this.createSourceElement(source, {
         forPicture: true,
@@ -637,10 +689,12 @@ export class MediaSourceHelper {
     );
 
     const fallbackUrl = this.resolve(fallback, options);
+
     const image = this.createImage(fallback, {
       ...options,
       deferSrc: true
     });
+
     const picture = document.createElement("picture");
 
     for (const element of sourceElements) {
@@ -649,7 +703,6 @@ export class MediaSourceHelper {
 
     picture.appendChild(image);
 
-    // Set last, otherwise the fallback is downloaded as well.
     image.src = fallbackUrl;
 
     this.createdElements.add(picture);
@@ -673,8 +726,6 @@ export class MediaSourceHelper {
 
     const type = cleanString(options.type);
 
-    // Preloads of type "fetch" and "font" need a crossorigin
-    // setting, otherwise the file is downloaded twice.
     const crossOrigin =
       options.crossOrigin !== undefined
         ? options.crossOrigin
@@ -691,7 +742,13 @@ export class MediaSourceHelper {
         : cleanString(String(crossOrigin)) || "anonymous"
     ].join("|");
 
-    return { href, as, type, crossOrigin, key };
+    return {
+      href,
+      as,
+      type,
+      crossOrigin,
+      key
+    };
   }
 
   #releasePreloadKey(key) {
@@ -720,171 +777,167 @@ export class MediaSourceHelper {
       return null;
     }
 
-    const { href, as, type, crossOrigin, key } =
-      this.#getPreloadSettings(src, options);
+    const settings = this.#getPreloadSettings(
+      src,
+      options
+    );
 
-    const existing = PRELOAD_LINKS.get(key);
+    let entry = PRELOAD_LINKS.get(settings.key);
 
-    if (existing && existing.link.isConnected) {
-      existing.owners.add(this);
-      this.preloadKeys.add(key);
+    if (!entry) {
+      const link = document.createElement("link");
 
-      return existing.link;
+      link.rel = "preload";
+      link.href = settings.href;
+      link.as = settings.as;
+
+      if (settings.type) {
+        link.type = settings.type;
+      }
+
+      if (settings.crossOrigin !== undefined) {
+        link.crossOrigin = settings.crossOrigin;
+      }
+
+      document.head.appendChild(link);
+
+      entry = {
+        link,
+        owners: new Set()
+      };
+
+      PRELOAD_LINKS.set(settings.key, entry);
     }
 
-    const link = document.createElement("link");
+    entry.owners.add(this);
+    this.preloadKeys.add(settings.key);
 
-    link.rel = "preload";
-    link.href = href;
-    link.as = as;
-
-    if (type) {
-      link.type = type;
-    }
-
-    if (crossOrigin !== undefined) {
-      link.crossOrigin = crossOrigin;
-    }
-
-    if (options.fetchPriority) {
-      link.fetchPriority = options.fetchPriority;
-    }
-
-    document.head.appendChild(link);
-
-    // If the old link was removed from the page, keep its other users.
-    PRELOAD_LINKS.set(key, {
-      link,
-      owners: new Set([...(existing?.owners ?? []), this])
-    });
-
-    this.preloadKeys.add(key);
-
-    return link;
+    return entry.link;
   }
 
-  /*
-   * Downloads an audio or video file before it is needed.
-   * preload() cannot do this reliably: browsers largely ignore
-   * <link rel="preload"> for audio and video.
-   *
-   * Returns { element, ready }. Play that same element later.
-   * ready resolves to true (can play), or false (error or timeout).
-   * Some phones delay loading until the visitor has touched the page.
-   */
-  preloadMedia(src, { type = "audio", timeoutMs = 15000, ...options } = {}) {
-    if (type !== "audio" && type !== "video") {
-      throw new TypeError('preloadMedia() type must be "audio" or "video".');
+  preloadMedia(
+    src,
+    { type = "audio", timeoutMs = 15000, ...options } = {}
+  ) {
+    this.#assertActive();
+
+    if (typeof document === "undefined") {
+      return Promise.resolve(null);
     }
 
-    const element = this.#createElement(type, src, {
-      ...options,
-      preload: "auto"
-    });
+    if (type !== "audio" && type !== "video") {
+      throw new TypeError(
+        "preloadMedia type must be audio or video."
+      );
+    }
 
-    const ready = new Promise((resolve) => {
-      let timer = null;
+    const element = this.#createElement(
+      type,
+      src,
+      {
+        ...options,
+        preload: "auto"
+      }
+    );
 
-      const finish = (value) => {
+    return new Promise(resolve => {
+      let finished = false;
+
+      const cleanup = () => {
         clearTimeout(timer);
         element.removeEventListener("canplaythrough", onReady);
+        element.removeEventListener("loadedmetadata", onReady);
         element.removeEventListener("error", onError);
-        element.removeEventListener("emptied", onError);
+      };
+
+      const finish = value => {
+        if (finished) {
+          return;
+        }
+
+        finished = true;
+        cleanup();
         resolve(value);
       };
 
-      const onReady = () => finish(true);
-      const onError = () => finish(false);
+      const onReady = () => finish(element);
+      const onError = () => finish(null);
 
-      element.addEventListener("canplaythrough", onReady);
-      element.addEventListener("error", onError);
-      element.addEventListener("emptied", onError);
-      timer = setTimeout(() => finish(false), timeoutMs);
-    });
+      const timer = setTimeout(
+        () => finish(null),
+        timeoutMs
+      );
 
-    element.load();
+      element.addEventListener("canplaythrough", onReady, {
+        once: true
+      });
 
-    return { element, ready };
-  }
+      element.addEventListener("loadedmetadata", onReady, {
+        once: true
+      });
 
-  /*
-   * Lets go of a preload. The link itself is removed only when no
-   * other MediaSourceHelper still uses it.
-   */
-  removePreload(src, options = {}) {
-    if (this.destroyed || typeof document === "undefined") {
-      return false;
-    }
-
-    const { key } = this.#getPreloadSettings(src, options);
-
-    if (!this.preloadKeys.has(key)) {
-      return false;
-    }
-
-    return this.#releasePreloadKey(key);
-  }
-
-  /*
-   * Frees an element created here.
-   * With { revokeObjectUrl: true }, blob: addresses are released
-   * too (only do this if nothing else uses that blob).
-   */
-  release(element, { revokeObjectUrl = false } = {}) {
-    if (!element) {
-      return false;
-    }
-
-    const tag = element.tagName;
-
-    if (tag === "AUDIO" || tag === "VIDEO") {
-      try {
-        element.pause();
-      } catch {
-        // Ignore pause errors during cleanup.
-      }
-
-      if (revokeObjectUrl) {
-        revokeIfBlobUrl(element.getAttribute("src"));
-      }
-
-      element.removeAttribute("src");
-
-      for (const source of element.querySelectorAll("source")) {
-        if (revokeObjectUrl) {
-          revokeIfBlobUrl(source.getAttribute("src"));
-        }
-
-        source.removeAttribute("src");
-      }
+      element.addEventListener("error", onError, {
+        once: true
+      });
 
       try {
         element.load();
       } catch {
-        // Ignore browser cleanup errors.
+        finish(null);
       }
-    } else if (tag === "IMG") {
-      if (revokeObjectUrl) {
-        revokeIfBlobUrl(element.getAttribute("src"));
-      }
+    });
+  }
 
-      element.removeAttribute("src");
-      element.removeAttribute("srcset");
-    } else if (tag === "PICTURE") {
-      for (const source of element.querySelectorAll("source")) {
-        if (revokeObjectUrl) {
-          revokeIfBlobUrl(source.getAttribute("srcset")?.split(/\s+/)[0]);
-        }
+  removePreload(src, options = {}) {
+    this.#assertActive();
 
-        source.removeAttribute("srcset");
-      }
+    const settings = this.#getPreloadSettings(
+      src,
+      options
+    );
 
-      for (const image of element.querySelectorAll("img")) {
-        this.release(image, { revokeObjectUrl });
-      }
+    return this.#releasePreloadKey(settings.key);
+  }
+
+  release(element, { revokeObjectUrl = false } = {}) {
+    this.#assertActive();
+
+    if (!element || !this.createdElements.has(element)) {
+      return false;
     }
 
     this.createdElements.delete(element);
+
+    const elements = element.tagName === "PICTURE"
+      ? [
+          ...element.querySelectorAll("img, source"),
+          element
+        ]
+      : [element];
+
+    for (const item of elements) {
+      if (
+        revokeObjectUrl &&
+        item.src
+      ) {
+        revokeIfBlobUrl(item.src);
+      }
+
+      if (
+        item.tagName === "AUDIO" ||
+        item.tagName === "VIDEO"
+      ) {
+        try {
+          item.pause();
+          item.removeAttribute("src");
+          item.load();
+        } catch {
+          // Ignore media cleanup errors.
+        }
+      }
+
+      item.remove();
+    }
 
     return true;
   }
@@ -894,22 +947,36 @@ export class MediaSourceHelper {
       return;
     }
 
-    for (const element of [...this.createdElements]) {
-      this.release(element);
-    }
+    this.destroyed = true;
 
     for (const key of [...this.preloadKeys]) {
       this.#releasePreloadKey(key);
     }
 
-    this.preloadKeys.clear();
-    this.createdElements.clear();
+    for (const element of [...this.createdElements]) {
+      this.createdElements.delete(element);
 
-    this.destroyed = true;
+      try {
+        if (
+          element.tagName === "AUDIO" ||
+          element.tagName === "VIDEO"
+        ) {
+          element.pause();
+          element.removeAttribute("src");
+          element.load();
+        }
+
+        element.remove();
+      } catch {
+        // Ignore cleanup errors.
+      }
+    }
+
+    this.createdElements.clear();
+    this.preloadKeys.clear();
   }
 }
 
-// Old name, kept so existing imports keep working.
 export { MediaSourceHelper as MediaSource };
 
 export function createMediaSource(options = {}) {
