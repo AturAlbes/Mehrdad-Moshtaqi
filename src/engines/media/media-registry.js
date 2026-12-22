@@ -2,7 +2,7 @@
 /*
  * Mehrdad Moshtaqi Website
  * Media Registry
- * Version: 1.4.0
+ * Version: 1.5.0
  *
  * Validates and stores media assets, reusable slots and placements.
  *
@@ -108,7 +108,10 @@ const AV_CONTAINER_SUBTYPES = new Set([
   "webm",
   "ogg",
   "3gpp",
-  "3gpp2"
+  "3gpp2",
+  "quicktime",
+  "x-matroska",
+  "mp2t"
 ]);
 
 const MIME_PATTERN =
@@ -530,6 +533,12 @@ const validateSourceUrl = (src, label) => {
     );
   }
 
+  if (src.startsWith("//")) {
+    throw new TypeError(
+      `${label} source URL must not start with "//". Use https:// or a relative path.`
+    );
+  }
+
   let url;
 
   try {
@@ -932,7 +941,7 @@ const normalizeAsset = (
   });
 };
 
-const normalizeSlot = (slot) => {
+const normalizeSlot = (slot, warnings) => {
   if (!isPlainObject(slot)) {
     throw new TypeError(
       "Media slot must be a plain object."
@@ -1011,6 +1020,12 @@ const normalizeSlot = (slot) => {
     accepts,
 
     composition,
+
+    conditions: normalizeConditions(
+      slot.conditions,
+      `Slot "${id}"`,
+      warnings
+    ),
 
     enabled: optionalBoolean(
       slot.enabled,
@@ -1256,7 +1271,9 @@ export class MediaRegistry {
       manifest.schemaVersion === undefined ||
       manifest.schemaVersion === null
         ? 1
-        : Number(manifest.schemaVersion);
+        : ["number", "string"].includes(typeof manifest.schemaVersion)
+          ? Number(manifest.schemaVersion)
+          : NaN;
 
     if (
       !Number.isInteger(rawVersion) ||
@@ -1291,7 +1308,7 @@ export class MediaRegistry {
       )) {
         assertUnique(
           next.slots,
-          normalizeSlot(rawSlot),
+          normalizeSlot(rawSlot, warnings),
           "slot"
         );
       }
@@ -1513,7 +1530,7 @@ export class MediaRegistry {
       .sort(
         (a, b) =>
           a.order - b.order ||
-          a.id.localeCompare(b.id)
+          (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
       );
   }
 
@@ -1555,7 +1572,8 @@ export class MediaRegistry {
    * Adds a validated slot.
    */
   addSlot(rawSlot) {
-    const slot = normalizeSlot(rawSlot);
+    const warnings = [];
+    const slot = normalizeSlot(rawSlot, warnings);
 
     if (this.#slots.has(slot.id)) {
       throw new Error(
@@ -1564,6 +1582,7 @@ export class MediaRegistry {
     }
 
     this.#slots.set(slot.id, slot);
+    this.#warnings.push(...warnings);
 
     return slot;
   }
