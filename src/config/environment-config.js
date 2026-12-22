@@ -1,3 +1,4 @@
+
 /*
  * Mehrdad Moshtaqi Website
  * Environment Configuration
@@ -89,44 +90,38 @@ const isPlainObject = (value) => {
   );
 };
 
+/**
+ * Deep-clones JSON-compatible data.
+ *
+ * Uses Object.create(null) as the prototype for cloned
+ * objects to avoid prototype pollution through keys like
+ * "__proto__".
+ *
+ * Rejects values that are not JSON-compatible, because
+ * environment configuration must be serializable.
+ */
 const cloneObject = (value) => {
   if (Array.isArray(value)) {
     return value.map(cloneObject);
   }
 
-  if (value instanceof Date) {
-    return new Date(value.getTime());
-  }
-
-  if (value instanceof RegExp) {
-    return new RegExp(value.source, value.flags);
-  }
-
-  if (value instanceof Map) {
-    const result = new Map();
-
-    for (const [key, item] of value) {
-      result.set(cloneObject(key), cloneObject(item));
+  if (value === null || typeof value !== "object") {
+    if (typeof value === "function") {
+      throw new TypeError(
+        "Environment configuration cannot contain functions."
+      );
     }
 
-    return result;
-  }
-
-  if (value instanceof Set) {
-    const result = new Set();
-
-    for (const item of value) {
-      result.add(cloneObject(item));
-    }
-
-    return result;
-  }
-
-  if (!isPlainObject(value)) {
     return value;
   }
 
-  const result = {};
+  if (!isPlainObject(value)) {
+    throw new TypeError(
+      "Environment configuration only supports plain objects and arrays."
+    );
+  }
+
+  const result = Object.create(null);
 
   for (const key of Object.keys(value)) {
     result[key] = cloneObject(value[key]);
