@@ -2,7 +2,7 @@
 /*
  * Mehrdad Moshtaqi Website
  * Media Selector
- * Version: 3.2.2
+ * Version: 3.3.0
  *
  * Selects compatible media variants and sources.
  * Supports reusable assets and multiple placements per slot.
@@ -143,6 +143,7 @@ const EXTENSION_FORMAT_MAP = new Map([
 
   /* Audio */
   ["opus", "opus"],
+  ["weba", "webm"],
   ["m4a", "m4a"],
   ["m4b", "mp4"],
   ["mp4", "mp4"],
@@ -272,7 +273,8 @@ const FORMAT_EQUIVALENCE = (() => {
   const groups = [
     ["ogg", "opus", "ogv"],
     ["mp4", "m4a"],
-    ["png", "apng"]
+    ["png", "apng"],
+    ["heic", "heif"]
   ];
 
   const map = new Map();
@@ -343,6 +345,7 @@ const GENERIC_CONTAINER_MIME_TYPES = new Set([
 
 const AUDIO_ONLY_EXTENSIONS = new Set([
   "opus",
+  "weba",
   "m4a",
   "m4b",
   "mp3",
@@ -580,6 +583,7 @@ const isAllowedSourceUrl = (value) => {
   if (
     src === "" ||
     src !== value ||
+    src.includes("\\") ||
     /[\u0000-\u001F\u007F]/.test(src)
   ) {
     return false;
@@ -591,7 +595,11 @@ const isAllowedSourceUrl = (value) => {
       "https://local.invalid/"
     );
 
-    return ["http:", "https:", "blob:"].includes(url.protocol);
+    return (
+      !url.username &&
+      !url.password &&
+      ["http:", "https:", "blob:"].includes(url.protocol)
+    );
   } catch {
     return false;
   }
@@ -712,7 +720,7 @@ const getMimeExtensionConsistency = (mime, extension) => {
   /* A known streaming MIME and a known file extension must agree. */
   if (STREAM_MIME_TYPES.has(mime)) {
     return STREAM_EXTENSIONS.has(extension)
-      ? "match"
+      ? (mimeFormat === extensionFormat ? "match" : "mismatch")
       : getFormatFromExtension(extension)
         ? "mismatch"
         : "unknown";
@@ -853,6 +861,18 @@ const valuesEqual = (a, b) => {
   return normalizedA === normalizedB;
 };
 
+// A "fa" condition also matches "fa-IR". Other keys must be equal.
+const conditionMatches = (key, expected, actual) => {
+  if (valuesEqual(expected, actual)) return true;
+
+  if (key !== "locale") return false;
+
+  const wanted = normalizeText(expected);
+  const current = normalizeText(actual);
+
+  return Boolean(wanted && current?.startsWith(`${wanted}-`));
+};
+
 const matchesConditions = (conditions, context) => {
   if (conditions === undefined || conditions === null) {
     return true;
@@ -886,11 +906,11 @@ const matchesConditions = (conditions, context) => {
 
     if (Array.isArray(expectedValue)) {
       const matched = expectedValue.some(
-        item => item === "*" || valuesEqual(item, actualValue)
+        item => item === "*" || conditionMatches(key, item, actualValue)
       );
 
       if (!matched) return false;
-    } else if (!valuesEqual(expectedValue, actualValue)) {
+    } else if (!conditionMatches(key, expectedValue, actualValue)) {
       return false;
     }
   }
@@ -1103,6 +1123,11 @@ const compareCandidates = (a, b) => {
 
   return (
     compareNumberDesc(aSupported, bSupported) ||
+    /* Among unconfirmed sources, a plain file is safer than a stream. */
+    compareNumberAsc(
+      !aSupported && a.sourceType === "stream" ? 1 : 0,
+      !bSupported && b.sourceType === "stream" ? 1 : 0
+    ) ||
     compareNumberDesc(a.score, b.score) ||
     compareText(getId(a.source), getId(b.source))
   );
@@ -1335,9 +1360,16 @@ const probeCacheGetOrRun = (
 
   promise = Promise.resolve()
     .then(runner)
-    .then(value => ({
-      value: toCapability(value)
-    }))
+    .then(value => {
+      const capability = toCapability(value);
+
+      /* "Unknown" is not remembered, so it can be tried again. */
+      if (capability === null && cache.get(key) === promise) {
+        cache.delete(key);
+      }
+
+      return { value: capability };
+    })
     .catch(error => {
       if (cache.get(key) === promise) {
         cache.delete(key);
@@ -1502,7 +1534,8 @@ export class MediaSelector {
       "detect",
       sourceType,
       source.src,
-      mime
+      mime,
+      String(source.codecs ?? "")
     ]);
 
     const probeKey = JSON.stringify([
@@ -1795,6 +1828,7 @@ export class MediaSelector {
     return {
       source,
       capability,
+      sourceType,
 
       score: this.#sourceScore(
         source,
