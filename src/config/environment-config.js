@@ -2,7 +2,7 @@
 /*
  * Mehrdad Moshtaqi Website
  * Environment Configuration
- * Version: 1.0.1
+ * Version: 1.0.2
  *
  * Provides environment configuration and runtime detection.
  *
@@ -74,6 +74,12 @@ const VALID_ENVIRONMENT_MODES = new Set([
   "manual"
 ]);
 
+const DANGEROUS_KEYS = new Set([
+  "__proto__",
+  "prototype",
+  "constructor"
+]);
+
 const isPlainObject = (value) => {
   if (
     value === null ||
@@ -91,40 +97,178 @@ const isPlainObject = (value) => {
 };
 
 /**
- * Deep-clones JSON-compatible data.
+ * Validates JSON-compatible configuration data.
  *
- * Uses Object.create(null) as the prototype for cloned
- * objects to avoid prototype pollution through keys like
- * "__proto__".
+ * Rejects:
+ * - undefined
+ * - functions
+ * - symbols
+ * - BigInt
+ * - NaN and Infinity
+ * - circular references
+ * - accessors
+ * - non-plain objects
+ * - dangerous property names
  *
- * Rejects values that are not JSON-compatible, because
- * environment configuration must be serializable.
+ * @param {*} value
+ * @param {WeakSet} ancestors
+ * @returns {boolean}
+ */
+const validateConfigValue = (
+  value,
+  ancestors = new WeakSet()
+) => {
+  if (
+    value === null ||
+    typeof value === "string" ||
+    typeof value === "boolean"
+  ) {
+    return true;
+  }
+
+  if (typeof value === "number") {
+    return Number.isFinite(value);
+  }
+
+  if (
+    typeof value !== "object" ||
+    value === null
+  ) {
+    return false;
+  }
+
+  if (ancestors.has(value)) {
+    return false;
+  }
+
+  const isArray = Array.isArray(value);
+
+  if (!isArray && !isPlainObject(value)) {
+    return false;
+  }
+
+  ancestors.add(value);
+
+  try {
+    const ownKeys = Reflect.ownKeys(value);
+
+    if (isArray) {
+      if (
+        ownKeys.some(
+          (key) => typeof key === "symbol"
+        )
+      ) {
+        return false;
+      }
+
+      for (const key of ownKeys) {
+        if (key === "length") {
+          continue;
+        }
+
+        if (!/^(0|[1-9]\d*)$/.test(key)) {
+          return false;
+        }
+
+        const descriptor =
+          Object.getOwnPropertyDescriptor(value, key);
+
+        if (
+          !descriptor ||
+          !Object.prototype.hasOwnProperty.call(
+            descriptor,
+            "value"
+          )
+        ) {
+          return false;
+        }
+
+        if (
+          !validateConfigValue(
+            descriptor.value,
+            ancestors
+          )
+        ) {
+          return false;
+        }
+      }
+
+      return true;
+    }
+
+    for (const key of ownKeys) {
+      if (typeof key !== "string") {
+        return false;
+      }
+
+      if (DANGEROUS_KEYS.has(key)) {
+        return false;
+      }
+
+      const descriptor =
+        Object.getOwnPropertyDescriptor(value, key);
+
+      if (
+        !descriptor ||
+        !Object.prototype.hasOwnProperty.call(
+          descriptor,
+          "value"
+        )
+      ) {
+        return false;
+      }
+
+      if (
+        !validateConfigValue(
+          descriptor.value,
+          ancestors
+        )
+      ) {
+        return false;
+      }
+    }
+
+    return true;
+  } finally {
+    ancestors.delete(value);
+  }
+};
+
+/**
+ * Deep-clones validated JSON-compatible data.
+ *
+ * Null-prototype objects prevent prototype pollution.
+ *
+ * @param {*} value
+ * @returns {*}
  */
 const cloneObject = (value) => {
+  if (!validateConfigValue(value)) {
+    throw new TypeError(
+      "Invalid environment configuration data."
+    );
+  }
+
   if (Array.isArray(value)) {
     return value.map(cloneObject);
   }
 
-  if (value === null || typeof value !== "object") {
-    if (typeof value === "function") {
-      throw new TypeError(
-        "Environment configuration cannot contain functions."
-      );
-    }
-
-    return value;
-  }
-
   if (!isPlainObject(value)) {
-    throw new TypeError(
-      "Environment configuration only supports plain objects and arrays."
-    );
+    return value;
   }
 
   const result = Object.create(null);
 
   for (const key of Object.keys(value)) {
-    result[key] = cloneObject(value[key]);
+    const descriptor =
+      Object.getOwnPropertyDescriptor(value, key);
+
+    Object.defineProperty(result, key, {
+      value: cloneObject(descriptor.value),
+      enumerable: true,
+      configurable: false,
+      writable: true
+    });
   }
 
   return result;
@@ -148,19 +292,40 @@ const deepFreeze = (value, seen = new WeakSet()) => {
   return Object.freeze(value);
 };
 
+/**
+ * Safely merges configuration objects.
+ *
+ * Invalid overrides are rejected rather than silently
+ * executing getters or accepting unsafe object values.
+ *
+ * @param {Object} defaults
+ * @param {Object} overrides
+ * @returns {Object}
+ */
 const mergeObjects = (defaults, overrides) => {
   const result = cloneObject(defaults);
 
-  if (!isPlainObject(overrides)) {
+  if (overrides === undefined) {
     return result;
   }
 
-  for (const key of Object.keys(overrides)) {
-    const overrideValue = overrides[key];
+  if (!isPlainObject(overrides)) {
+    throw new TypeError(
+      "Environment configuration overrides must be a plain object."
+    );
+  }
 
-    if (overrideValue === undefined) {
-      continue;
-    }
+  if (!validateConfigValue(overrides)) {
+    throw new TypeError(
+      "Environment configuration contains invalid values."
+    );
+  }
+
+  for (const key of Object.keys(overrides)) {
+    const descriptor =
+      Object.getOwnPropertyDescriptor(overrides, key);
+
+    const overrideValue = descriptor.value;
 
     const defaultValue = result[key];
 
@@ -340,9 +505,19 @@ const normalizeThemeConfig = (input) => {
  * @returns {Readonly<Object>}
  */
 export const getEnvironmentConfig = (siteConfig = {}) => {
-  const environmentOverrides = isPlainObject(siteConfig)
-    ? siteConfig.environment
-    : undefined;
+  if (!isPlainObject(siteConfig)) {
+    throw new TypeError(
+      "Site configuration must be a plain object."
+    );
+  }
+
+  if (!validateConfigValue(siteConfig)) {
+    throw new TypeError(
+      "Site configuration contains invalid values."
+    );
+  }
+
+  const environmentOverrides = siteConfig.environment;
 
   const merged = mergeObjects(
     DEFAULT_ENVIRONMENT_CONFIG,
@@ -361,8 +536,8 @@ export const getEnvironmentConfig = (siteConfig = {}) => {
 /**
  * Detects browser runtime capabilities.
  *
- * This function does not request geolocation permission
- * and does not access the user's location.
+ * Does not request geolocation permission
+ * or access the user's location.
  *
  * @returns {Readonly<Object>}
  */
@@ -403,6 +578,14 @@ export const getRuntimeEnvironment = () => {
       null;
   }
 
+  const darkPreference = mediaQuery(
+    "(prefers-color-scheme: dark)"
+  );
+
+  const lightPreference = mediaQuery(
+    "(prefers-color-scheme: light)"
+  );
+
   const runtime = {
     platform: hasWindow ? "browser" : "server",
 
@@ -428,15 +611,12 @@ export const getRuntimeEnvironment = () => {
       ? connection.saveData === true
       : null,
 
-    colorScheme: mediaQuery(
-      "(prefers-color-scheme: dark)"
-    ) === true
-      ? "dark"
-      : mediaQuery(
-          "(prefers-color-scheme: light)"
-        ) === true
-        ? "light"
-        : "unknown",
+    colorScheme:
+      darkPreference === true
+        ? "dark"
+        : lightPreference === true
+          ? "light"
+          : "unknown",
 
     geolocationAvailable: Boolean(
       navigatorObject?.geolocation
@@ -467,11 +647,9 @@ export const getRuntimeEnvironment = () => {
 };
 
 /**
- * Resolves the effective UI theme preference.
+ * Resolves the effective UI theme.
  *
- * This function only resolves the UI theme.
- * It must never be used to determine astronomical
- * day/night conditions.
+ * Never uses UI theme as astronomical day/night data.
  *
  * @param {string} preference
  * @param {Object} runtime
