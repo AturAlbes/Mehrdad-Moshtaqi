@@ -2,7 +2,7 @@
 /*
  * Mehrdad Moshtaqi Website
  * Event Bus
- * Version: 1.0.0
+ * Version: 1.1.0
  *
  * Provides centralized event communication between application modules.
  *
@@ -11,144 +11,124 @@
  * - One-time event listeners.
  * - Multiple listeners per event.
  * - Safe listener removal during event dispatch.
- * - Listener error isolation.
+ * - Synchronous and asynchronous listener error isolation.
  * - Optional error reporting callback.
  * - Lifecycle cleanup.
  */
 
 const isValidEventName = (value) =>
-  typeof value === "string" &&
-  value.trim().length > 0;
+  typeof value === "string" && value.trim().length > 0;
 
 const isValidListener = (value) =>
   typeof value === "function";
 
 export class EventBus {
+  #listeners = new Map();
+  #onError;
+  #destroyed = false;
+
   constructor(options = {}) {
     if (
       options === null ||
       typeof options !== "object" ||
       Array.isArray(options)
     ) {
-      throw new TypeError(
-        "EventBus options must be an object."
-      );
+      throw new TypeError("EventBus options must be an object.");
     }
 
-    if (
-      options.onError !== undefined &&
-      !isValidListener(options.onError)
-    ) {
-      throw new TypeError(
-        "EventBus onError must be a function."
-      );
+    if (options.onError != null && !isValidListener(options.onError)) {
+      throw new TypeError("EventBus onError must be a function.");
     }
 
-    this.listeners = new Map();
-    this.onError = options.onError || null;
-    this.destroyed = false;
+    this.#onError = options.onError ?? null;
   }
 
   #assertActive() {
-    if (this.destroyed) {
-      throw new Error(
-        "EventBus has been destroyed."
-      );
+    if (this.#destroyed) {
+      throw new Error("EventBus has been destroyed.");
     }
   }
 
   #normalizeEventName(eventName) {
     if (!isValidEventName(eventName)) {
-      throw new TypeError(
-        "Event name must be a non-empty string."
-      );
+      throw new TypeError("Event name must be a non-empty string.");
     }
 
     return eventName.trim();
   }
 
-  on(eventName, listener) {
-    this.#assertActive();
+  #getOrCreateEntries(name) {
+    let entries = this.#listeners.get(name);
 
-    const name = this.#normalizeEventName(eventName);
-
-    if (!isValidListener(listener)) {
-      throw new TypeError(
-        "Event listener must be a function."
-      );
+    if (!entries) {
+      entries = new Set();
+      this.#listeners.set(name, entries);
     }
 
-    let eventListeners = this.listeners.get(name);
-
-    if (!eventListeners) {
-      eventListeners = new Set();
-      this.listeners.set(name, eventListeners);
-    }
-
-    const entry = {
-      listener,
-      once: false,
-      active: true
-    };
-
-    eventListeners.add(entry);
-
-    return () => {
-      this.#removeEntry(name, entry);
-    };
+    return entries;
   }
 
-  once(eventName, listener) {
-    this.#assertActive();
-
-    const name = this.#normalizeEventName(eventName);
-
-    if (!isValidListener(listener)) {
-      throw new TypeError(
-        "Event listener must be a function."
-      );
-    }
-
-    let eventListeners = this.listeners.get(name);
-
-    if (!eventListeners) {
-      eventListeners = new Set();
-      this.listeners.set(name, eventListeners);
-    }
-
-    const entry = {
-      listener,
-      once: true,
-      active: true
-    };
-
-    eventListeners.add(entry);
-
-    return () => {
-      this.#removeEntry(name, entry);
-    };
-  }
-
-  #removeEntry(eventName, entry) {
+  #removeEntry(name, entry) {
     if (!entry.active) {
       return false;
     }
 
     entry.active = false;
 
-    const eventListeners = this.listeners.get(eventName);
+    const entries = this.#listeners.get(name);
 
-    if (!eventListeners) {
+    if (!entries) {
       return false;
     }
 
-    const removed = eventListeners.delete(entry);
+    const removed = entries.delete(entry);
 
-    if (eventListeners.size === 0) {
-      this.listeners.delete(eventName);
+    if (entries.size === 0) {
+      this.#listeners.delete(name);
     }
 
     return removed;
+  }
+
+  #reportError(error, context) {
+    if (!this.#onError) {
+      return;
+    }
+
+    try {
+      const result = this.#onError(error, context);
+
+      if (result && typeof result.then === "function") {
+        Promise.resolve(result).catch(() => {
+          // Reporting failures must not create unhandled rejections.
+        });
+      }
+    } catch {
+      // Reporting failures must not interrupt event dispatch.
+    }
+  }
+
+  #subscribe(eventName, listener, once) {
+    this.#assertActive();
+
+    const name = this.#normalizeEventName(eventName);
+
+    if (!isValidListener(listener)) {
+      throw new TypeError("Event listener must be a function.");
+    }
+
+    const entry = { listener, once, active: true };
+    this.#getOrCreateEntries(name).add(entry);
+
+    return () => this.#removeEntry(name, entry);
+  }
+
+  on(eventName, listener) {
+    return this.#subscribe(eventName, listener, false);
+  }
+
+  once(eventName, listener) {
+    return this.#subscribe(eventName, listener, true);
   }
 
   off(eventName, listener) {
@@ -157,20 +137,18 @@ export class EventBus {
     const name = this.#normalizeEventName(eventName);
 
     if (!isValidListener(listener)) {
-      throw new TypeError(
-        "Event listener must be a function."
-      );
+      throw new TypeError("Event listener must be a function.");
     }
 
-    const eventListeners = this.listeners.get(name);
+    const entries = this.#listeners.get(name);
 
-    if (!eventListeners) {
+    if (!entries) {
       return false;
     }
 
     let removed = false;
 
-    for (const entry of [...eventListeners]) {
+    for (const entry of [...entries]) {
       if (entry.listener === listener) {
         removed = this.#removeEntry(name, entry) || removed;
       }
@@ -183,19 +161,16 @@ export class EventBus {
     this.#assertActive();
 
     const name = this.#normalizeEventName(eventName);
-    const eventListeners = this.listeners.get(name);
+    const entries = this.#listeners.get(name);
 
-    if (!eventListeners || eventListeners.size === 0) {
-      return {
-        emitted: false,
-        listenerCount: 0,
-        errors: []
-      };
+    if (!entries || entries.size === 0) {
+      return { emitted: false, listenerCount: 0, errors: [] };
     }
 
-    const snapshot = [...eventListeners];
+    const snapshot = [...entries];
     const errors = [];
     let invoked = 0;
+    let pending = 0;
 
     for (const entry of snapshot) {
       if (!entry.active) {
@@ -207,28 +182,41 @@ export class EventBus {
       }
 
       try {
-        entry.listener(payload, name);
+        const result = entry.listener(payload, name);
         invoked += 1;
-      } catch (error) {
-        errors.push(error);
 
-        if (this.onError) {
-          try {
-            this.onError(error, {
-              eventName: name,
-              listener: entry.listener,
-              payload
+        if (result !== null && result !== undefined) {
+          const then = result.then;
+
+          if (typeof then === "function") {
+            pending += 1;
+
+            Promise.resolve(result).catch((error) => {
+              errors.push(error);
+              this.#reportError(error, {
+                eventName: name,
+                listener: entry.listener,
+                payload,
+                asynchronous: true
+              });
             });
-          } catch (reportingError) {
-            errors.push(reportingError);
           }
         }
+      } catch (error) {
+        errors.push(error);
+        this.#reportError(error, {
+          eventName: name,
+          listener: entry.listener,
+          payload,
+          asynchronous: false
+        });
       }
     }
 
     return {
       emitted: invoked > 0,
       listenerCount: invoked,
+      pending,
       errors
     };
   }
@@ -237,8 +225,7 @@ export class EventBus {
     this.#assertActive();
 
     const name = this.#normalizeEventName(eventName);
-
-    return this.listeners.get(name)?.size || 0;
+    return this.#listeners.get(name)?.size ?? 0;
   }
 
   hasListeners(eventName) {
@@ -247,48 +234,50 @@ export class EventBus {
 
   eventNames() {
     this.#assertActive();
-
-    return [...this.listeners.keys()];
+    return [...this.#listeners.keys()];
   }
 
   clear(eventName) {
     this.#assertActive();
 
     if (eventName === undefined) {
-      for (const eventListeners of this.listeners.values()) {
-        for (const entry of eventListeners) {
+      for (const entries of this.#listeners.values()) {
+        for (const entry of entries) {
           entry.active = false;
         }
       }
 
-      this.listeners.clear();
+      this.#listeners.clear();
       return true;
     }
 
     const name = this.#normalizeEventName(eventName);
-    const eventListeners = this.listeners.get(name);
+    const entries = this.#listeners.get(name);
 
-    if (!eventListeners) {
+    if (!entries) {
       return false;
     }
 
-    for (const entry of eventListeners) {
+    for (const entry of entries) {
       entry.active = false;
     }
 
-    this.listeners.delete(name);
-
+    this.#listeners.delete(name);
     return true;
   }
 
   destroy() {
-    if (this.destroyed) {
+    if (this.#destroyed) {
       return;
     }
 
     this.clear();
-    this.onError = null;
-    this.destroyed = true;
+    this.#onError = null;
+    this.#destroyed = true;
+  }
+
+  get destroyed() {
+    return this.#destroyed;
   }
 }
 
