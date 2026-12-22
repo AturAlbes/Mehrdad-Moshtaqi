@@ -1,7 +1,7 @@
 /*
  * Mehrdad Moshtaqi Website
  * Date Utilities
- * Version: 1.0.0
+ * Version: 1.0.1
  *
  * Provides date and time calculation utilities.
  *
@@ -80,6 +80,70 @@ const getDateParts = (date, timeZone) => {
   }
 
   return result;
+};
+
+const getTimeParts = (date, timeZone) => {
+  const options = {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  };
+
+  if (timeZone) {
+    options.timeZone = timeZone;
+  }
+
+  const parts = new Intl.DateTimeFormat(
+    "en-GB",
+    options
+  ).formatToParts(date);
+
+  const result = {};
+
+  for (const part of parts) {
+    if (
+      part.type === "hour" ||
+      part.type === "minute" ||
+      part.type === "second"
+    ) {
+      result[part.type] = Number(part.value);
+    }
+  }
+
+  return result;
+};
+
+const getTimezoneOffsetMinutes = (date, timeZone) => {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  }).formatToParts(date);
+
+  const values = {};
+
+  for (const part of parts) {
+    if (part.type !== "literal") {
+      values[part.type] = Number(part.value);
+    }
+  }
+
+  const localAsUTC = Date.UTC(
+    values.year,
+    values.month - 1,
+    values.day,
+    values.hour,
+    values.minute,
+    values.second
+  );
+
+  return (localAsUTC - date.getTime()) / 60000;
 };
 
 export const isDate = (value) => {
@@ -226,6 +290,13 @@ export const isBetween = (
   );
 };
 
+/**
+ * Returns the first moment of the day in the given time zone.
+ *
+ * If timeZone is not provided, uses the local time zone.
+ * If timeZone is provided, returns the UTC instant that
+ * corresponds to 00:00:00 in that time zone.
+ */
 export const startOfDay = (
   value,
   timeZone
@@ -237,27 +308,44 @@ export const startOfDay = (
   }
 
   if (!timeZone) {
-    date.setHours(0, 0, 0, 0);
-    return date;
+    const result = new Date(date.getTime());
+    result.setHours(0, 0, 0, 0);
+    return result;
   }
 
   try {
     const parts = getDateParts(date, timeZone);
 
-    const utcDate = new Date(
-      Date.UTC(
-        parts.year,
-        parts.month - 1,
-        parts.day
-      )
+    const localMidnightAsUTC = Date.UTC(
+      parts.year,
+      parts.month - 1,
+      parts.day,
+      0,
+      0,
+      0,
+      0
     );
 
-    return utcDate;
+    const offsetMinutes = getTimezoneOffsetMinutes(
+      date,
+      timeZone
+    );
+
+    return new Date(
+      localMidnightAsUTC - offsetMinutes * 60000
+    );
   } catch {
     return null;
   }
 };
 
+/**
+ * Returns the last moment of the day in the given time zone.
+ *
+ * If timeZone is not provided, uses the local time zone.
+ * If timeZone is provided, returns the UTC instant that
+ * corresponds to 23:59:59.999 in that time zone.
+ */
 export const endOfDay = (
   value,
   timeZone
@@ -273,9 +361,26 @@ export const endOfDay = (
     return start;
   }
 
-  start.setUTCHours(23, 59, 59, 999);
+  const parts = getDateParts(start, timeZone);
 
-  return start;
+  const localEndAsUTC = Date.UTC(
+    parts.year,
+    parts.month - 1,
+    parts.day,
+    23,
+    59,
+    59,
+    999
+  );
+
+  const offsetMinutes = getTimezoneOffsetMinutes(
+    start,
+    timeZone
+  );
+
+  return new Date(
+    localEndAsUTC - offsetMinutes * 60000
+  );
 };
 
 export const addMilliseconds = (value, amount) => {
@@ -471,9 +576,11 @@ export const differenceInDays = (
     second
   );
 
-  return difference === null
-    ? null
-    : Math.trunc(difference / 86400000);
+  if (difference === null) {
+    return null;
+  }
+
+  return Math.round(difference / 86400000);
 };
 
 export const getDayOfWeek = (
@@ -713,21 +820,6 @@ export const getDateRange = (
   return result;
 };
 
-export const getTimeParts = (value) => {
-  const date = toDate(value);
-
-  if (!date) {
-    return null;
-  }
-
-  return {
-    hours: date.getHours(),
-    minutes: date.getMinutes(),
-    seconds: date.getSeconds(),
-    milliseconds: date.getMilliseconds(),
-  };
-};
-
 export const getUTCDateParts = (value) => {
   const date = toDate(value);
 
@@ -781,7 +873,15 @@ export const isToday = (value, timeZone) => {
 };
 
 export const isYesterday = (value, timeZone) => {
-  const yesterday = addDays(new Date(), -1);
+  const now = timeZone
+    ? startOfDay(new Date(), timeZone)
+    : new Date();
+
+  if (!now) {
+    return false;
+  }
+
+  const yesterday = addDays(now, -1);
 
   return yesterday
     ? isSameDate(value, yesterday, timeZone)
@@ -789,7 +889,15 @@ export const isYesterday = (value, timeZone) => {
 };
 
 export const isTomorrow = (value, timeZone) => {
-  const tomorrow = addDays(new Date(), 1);
+  const now = timeZone
+    ? startOfDay(new Date(), timeZone)
+    : new Date();
+
+  if (!now) {
+    return false;
+  }
+
+  const tomorrow = addDays(now, 1);
 
   return tomorrow
     ? isSameDate(value, tomorrow, timeZone)
@@ -887,7 +995,20 @@ export default Object.freeze({
   getQuarter,
   getWeekOfYear,
   getDateRange,
-  getTimeParts,
+  getTimeParts: (value) => {
+    const date = toDate(value);
+
+    if (!date) {
+      return null;
+    }
+
+    return {
+      hours: date.getHours(),
+      minutes: date.getMinutes(),
+      seconds: date.getSeconds(),
+      milliseconds: date.getMilliseconds(),
+    };
+  },
   getUTCDateParts,
   getDatePartsLocal,
   getTimezoneOffset,
