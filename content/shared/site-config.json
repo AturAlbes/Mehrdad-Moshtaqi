@@ -1,1 +1,196 @@
 
+{
+  "schemaVersion": 1,
+
+  "site": {
+    "id": "mehrdad-moshtaqi",
+    "name": "Mehrdad Moshtaqi",
+    "owner": "Mehrdad Moshtaqi",
+    "version": "1.0.0",
+    "description": "",
+    "defaultPage": "home"
+  },
+
+  "localization": {
+    "defaultLocale": "fa",
+    "supportedLocales": [
+      "fa",
+      "en"
+    ],
+    "fallbackLocale": "fa",
+    "direction": {
+      "fa": "rtl",
+      "en": "ltr"
+    },
+    "contentRoot": "/content",
+    "sharedContentRoot": "/content/shared"
+  },
+
+  "structure": {
+    "categories": [
+      {
+        "id": "memorial",
+        "enabled": true
+      },
+      {
+        "id": "arts",
+        "enabled": true
+      },
+      {
+        "id": "aturpat",
+        "enabled": true
+      },
+      {
+        "id": "extensions",
+        "enabled": true
+      }
+    ],
+
+    "pages": {
+      "home": {
+        "enabled": true,
+        "path": "/"
+      },
+      "internal": {
+        "enabled": true,
+        "basePath": "/"
+      }
+    }
+  },
+
+  "environment": {
+    "season": {
+      "enabled": true,
+      "mode": "astronomical",
+      "supportedSeasons": [
+        "spring",
+        "summer",
+        "autumn",
+        "winter"
+      ],
+      "defaultSeason": "spring",
+      "refreshOnVisibilityChange": true
+    },
+
+    "dayNight": {
+      "enabled": true,
+      "mode": "astronomical",
+      "locationSource": "geolocation",
+      "requestPermissionAutomatically": false,
+      "allowManualOverride": true,
+      "defaultValue": "unknown"
+    },
+
+    "theme": {
+      "enabled": true,
+      "defaultPreference": "auto",
+      "supportedPreferences": [
+        "auto",
+        "light",
+        "dark"
+      ],
+      "followSystemPreference": true
+    }
+  },
+
+  "media": {
+    "enabled": true,
+    "manifest": "/content/shared/media-manifest.json",
+    "defaultStrategy": "automatic",
+
+    "image": {
+      "enabled": true,
+      "lazyLoading": true,
+      "asyncDecoding": true,
+      "formats": [
+        "image/avif",
+        "image/webp",
+        "image/jpeg"
+      ]
+    },
+
+    "video": {
+      "enabled": true,
+      "autoplay": false,
+      "mutedByDefault": true,
+      "playsInline": true,
+      "preload": "none",
+      "formats": [
+        "video/webm",
+        "video/mp4"
+      ]
+    },
+
+    "audio": {
+      "enabled": true,
+      "autoplay": false,
+      "preload": "none",
+      "formats": [
+        "audio/ogg",
+        "audio/mpeg"
+      ]
+    }
+  },
+
+  "audio": {
+    "enabled": true,
+    "defaultEnabled": false,
+    "requireUserGesture": true,
+    "rememberUserPreference": true
+  },
+
+  "routing": {
+    "enabled": true,
+    "defaultRoute": "home",
+    "notFoundRoute": "not-found",
+    "useHistoryAPI": true,
+    "scrollToTopOnNavigation": true
+  },
+
+  "storage": {
+    "enabled": true,
+    "prefix": "mehrdad-moshtaqi",
+    "keys": {
+      "locale": "locale",
+      "themePreference": "theme-preference",
+      "audioEnabled": "audio-enabled",
+      "dayNightOverride": "day-night-override"
+    }
+  },
+
+  "api": {
+    "baseUrl": "/api",
+    "endpoints": {
+      "settings": "/settings",
+      "seasons": "/seasons",
+      "media": "/media"
+    },
+    "timeout": 10000,
+    "retry": {
+      "enabled": true,
+      "maxAttempts": 2,
+      "delay": 1000
+    }
+  },
+
+  "performance": {
+    "lazyLoadImages": true,
+    "lazyLoadVideos": true,
+    "preloadAudio": false,
+    "preloadNonCriticalAssets": false,
+    "useCache": true
+  },
+
+  "accessibility": {
+    "respectReducedMotion": true,
+    "respectReducedData": true,
+    "keyboardNavigation": true
+  },
+
+  "development": {
+    "debug": false,
+    "showErrorDetails": false,
+    "logLevel": "error"
+  }
+}
+
