@@ -387,141 +387,147 @@ export class MediaSourceHelper {
   }
 
   resolve(src, options = {}) {
-    this.#assertActive();
+  this.#assertActive();
 
-    const input = toInputString(src);
+  if (!isObject(options)) {
+    throw new TypeError(
+      "resolve options must be an object."
+    );
+  }
 
-    if (!input) {
-      throw new TypeError(
-        "Media source URL is required."
-      );
-    }
+  const input = toInputString(src);
 
-    if (hasControlCharacters(input)) {
-      throw new TypeError(
-        "Media source URL contains control characters."
-      );
-    }
+  if (!input) {
+    throw new TypeError(
+      "Media source URL is required."
+    );
+  }
 
-    if (input.includes("\\")) {
-      throw new TypeError(
-        "Media source URL contains a backslash. Use forward slashes."
-      );
-    }
+  if (hasControlCharacters(input)) {
+    throw new TypeError(
+      "Media source URL contains control characters."
+    );
+  }
 
-    if (/^(javascript|vbscript|data|file):/i.test(input)) {
-      throw new TypeError(
-        "Media source uses a disallowed protocol."
-      );
-    }
+  if (input.includes("\\")) {
+    throw new TypeError(
+      "Media source URL contains a backslash. Use forward slashes."
+    );
+  }
 
-    if (
-      isProtocolRelative(input) &&
-      !this.options.allowProtocolRelative
-    ) {
-      throw new TypeError(
-        "Protocol-relative media URLs are not allowed."
-      );
-    }
+  if (/^(javascript|vbscript|data|file):/i.test(input)) {
+    throw new TypeError(
+      "Media source uses a disallowed protocol."
+    );
+  }
 
-    let url;
-    let resolutionBase;
+  if (
+    isProtocolRelative(input) &&
+    !this.options.allowProtocolRelative
+  ) {
+    throw new TypeError(
+      "Protocol-relative media URLs are not allowed."
+    );
+  }
+
+  let url;
+  let resolutionBase;
+
+  try {
+    resolutionBase = new URL(
+      options.baseUrl || this.options.baseUrl
+    );
+
+    url = new URL(input, resolutionBase);
+  } catch {
+    throw new TypeError(
+      "Media source URL is invalid."
+    );
+  }
+
+  if (!this.allowedProtocols.has(url.protocol)) {
+    const hint = !this.allowedProtocols.has(this.baseProtocol)
+      ? " (The page itself is not on http or https, so relative addresses cannot work. Pass a baseUrl.)"
+      : "";
+
+    throw new TypeError(
+      `Media source protocol is not allowed: ${url.protocol}${hint}`
+    );
+  }
+
+  if (url.username || url.password) {
+    throw new TypeError(
+      "Media source URLs must not contain a user name or password."
+    );
+  }
+
+  if (
+    url.protocol === "http:" &&
+    this.baseProtocol === "https:" &&
+    !this.options.allowMixedContent &&
+    !LOCAL_HOSTNAMES.has(url.hostname)
+  ) {
+    throw new TypeError(
+      "Media source uses http on an https page (mixed content). Use https."
+    );
+  }
+
+  const isBlob = url.protocol === "blob:";
+
+  if (
+    !isBlob &&
+    this.allowedOrigins &&
+    url.origin !== this.baseOrigin &&
+    !this.allowedOrigins.has(url.origin)
+  ) {
+    throw new TypeError(
+      `Media source origin is not allowed: ${url.origin}`
+    );
+  }
+
+  /*
+   * basePath is evaluated against the effective base URL used
+   * for this resolution, including a per-call baseUrl override.
+   */
+  if (
+    this.options.basePath &&
+    !isBlob &&
+    url.origin === resolutionBase.origin
+  ) {
+    let decodedPath;
 
     try {
-      resolutionBase = new URL(
-        options.baseUrl || this.options.baseUrl
-      );
-
-      url = new URL(input, resolutionBase);
+      decodedPath = decodeURIComponent(url.pathname);
     } catch {
       throw new TypeError(
-        "Media source URL is invalid."
-      );
-    }
-
-    if (!this.allowedProtocols.has(url.protocol)) {
-      const hint = !this.allowedProtocols.has(this.baseProtocol)
-        ? " (The page itself is not on http or https, so relative addresses cannot work. Pass a baseUrl.)"
-        : "";
-
-      throw new TypeError(
-        `Media source protocol is not allowed: ${url.protocol}${hint}`
-      );
-    }
-
-    if (url.username || url.password) {
-      throw new TypeError(
-        "Media source URLs must not contain a user name or password."
+        "Media source URL contains invalid path encoding."
       );
     }
 
     if (
-      url.protocol === "http:" &&
-      this.baseProtocol === "https:" &&
-      !this.options.allowMixedContent &&
-      !LOCAL_HOSTNAMES.has(url.hostname)
+      hasControlCharacters(decodedPath) ||
+      decodedPath.includes("\\") ||
+      decodedPath.split("/").includes("..")
     ) {
       throw new TypeError(
-        "Media source uses http on an https page (mixed content). Use https."
+        "Media source path traversal is not allowed."
       );
     }
 
-    const isBlob = url.protocol === "blob:";
-
     if (
-      !isBlob &&
-      this.allowedOrigins &&
-      url.origin !== this.baseOrigin &&
-      !this.allowedOrigins.has(url.origin)
+      !isWithinBasePath(
+        decodedPath,
+        this.options.basePath
+      )
     ) {
       throw new TypeError(
-        `Media source origin is not allowed: ${url.origin}`
+        "Media source is outside the permitted base path."
       );
     }
-
-    /*
-     * basePath is evaluated against the effective base URL used
-     * for this resolution, including a per-call baseUrl override.
-     */
-    if (
-      this.options.basePath &&
-      !isBlob &&
-      url.origin === resolutionBase.origin
-    ) {
-      let decodedPath;
-
-      try {
-        decodedPath = decodeURIComponent(url.pathname);
-      } catch {
-        throw new TypeError(
-          "Media source URL contains invalid path encoding."
-        );
-      }
-
-      if (
-        hasControlCharacters(decodedPath) ||
-        decodedPath.includes("\\") ||
-        decodedPath.split("/").includes("..")
-      ) {
-        throw new TypeError(
-          "Media source path traversal is not allowed."
-        );
-      }
-
-      if (
-        !isWithinBasePath(
-          decodedPath,
-          this.options.basePath
-        )
-      ) {
-        throw new TypeError(
-          "Media source is outside the permitted base path."
-        );
-      }
-    }
-
-    return url.href;
   }
+
+  return url.href;
+}
 
   /*
    * Resolves a srcset text such as "a.avif 1x, b.avif 2x".
