@@ -2,7 +2,7 @@
 /*
  * Mehrdad Moshtaqi Website
  * Video Engine
- * Version: 1.0.0
+ * Version: 1.1.0
  *
  * Responsibilities:
  * - Load videos directly or through MediaSelector.
@@ -371,8 +371,7 @@ export class VideoEngine {
       externalSignal: options.signal,
       externalAbortHandler: null,
       cancelled: false,
-      suppressStateUpdate: false,
-      startedAt: Date.now()
+      suppressStateUpdate: false
     };
 
     if (options.signal) {
@@ -395,20 +394,20 @@ export class VideoEngine {
   }
 
   #removeExternalAbortListener(operation) {
-    const signal = operation?.externalSignal;
-    const handler = operation?.externalAbortHandler;
-
-    if (!signal || !handler) {
+    if (
+      !operation?.externalSignal ||
+      !operation.externalAbortHandler
+    ) {
       return;
     }
 
     try {
-      signal.removeEventListener(
+      operation.externalSignal.removeEventListener(
         "abort",
-        handler
+        operation.externalAbortHandler
       );
     } catch {
-      // Listener cleanup must not interrupt operation cleanup.
+      // Continue cleanup.
     }
 
     operation.externalAbortHandler = null;
@@ -490,7 +489,6 @@ export class VideoEngine {
         !this.#isCurrentOperation(operation)
       ) {
         this.#releaseVideo(video);
-
         throw createAbortError();
       }
 
@@ -545,10 +543,7 @@ export class VideoEngine {
       ) {
         if (aborted) {
           safeStateUpdate(() =>
-            this.#state.setAborted(
-              key,
-              source
-            )
+            this.#state.setAborted(key, source)
           );
         } else {
           safeStateUpdate(() =>
@@ -574,11 +569,7 @@ export class VideoEngine {
   load(id, source, options = {}) {
     this.#assertActive();
 
-    return this.#load(
-      id,
-      source,
-      options
-    );
+    return this.#load(id, source, options);
   }
 
   loadAsset(assetId, options = {}) {
@@ -590,13 +581,8 @@ export class VideoEngine {
       );
     }
 
-    const key = normalizeId(
-      assetId,
-      "Asset id"
-    );
-
-    const normalizedOptions =
-      normalizeOptions(options);
+    const key = normalizeId(assetId, "Asset id");
+    const normalizedOptions = normalizeOptions(options);
 
     const selected = this.#mediaSelector.select(
       key,
@@ -609,21 +595,20 @@ export class VideoEngine {
       );
     }
 
-    const source =
-      this.#resolveSelectedSource(selected);
-
-    if (!source) {
-      throw new Error(
-        `Selected asset "${key}" has no usable video source.`
-      );
-    }
-
     if (
       selected.asset?.type &&
       selected.asset.type !== "video"
     ) {
       throw new TypeError(
         `Asset "${key}" is not a video asset.`
+      );
+    }
+
+    const source = this.#resolveSelectedSource(selected);
+
+    if (!source) {
+      throw new Error(
+        `Selected asset "${key}" has no usable video source.`
       );
     }
 
@@ -648,13 +633,8 @@ export class VideoEngine {
       );
     }
 
-    const key = normalizeId(
-      slotId,
-      "Slot id"
-    );
-
-    const normalizedOptions =
-      normalizeOptions(options);
+    const key = normalizeId(slotId, "Slot id");
+    const normalizedOptions = normalizeOptions(options);
 
     const selectedItems =
       this.#mediaSelector.selectBySlot(
@@ -673,13 +653,11 @@ export class VideoEngine {
       item?.type === "video"
     );
 
-    const results = [];
+    const tasks = [];
 
     for (let index = 0; index < videoItems.length; index += 1) {
       const selected = videoItems[index];
-
-      const source =
-        this.#resolveSelectedSource(selected);
+      const source = this.#resolveSelectedSource(selected);
 
       if (!source) {
         continue;
@@ -688,21 +666,16 @@ export class VideoEngine {
       const videoId =
         `${key}:${selected.asset?.id ?? index}`;
 
-      results.push({
-        id: videoId,
-        source
-      });
-    }
-
-    return Promise.all(
-      results.map(item =>
+      tasks.push(
         this.#load(
-          item.id,
-          item.source,
+          videoId,
+          source,
           normalizedOptions
         )
-      )
-    );
+      );
+    }
+
+    return Promise.all(tasks);
   }
 
   cancel(id) {
@@ -727,12 +700,12 @@ export class VideoEngine {
   cancelAll() {
     this.#assertActive();
 
-    let cancelledCount = 0;
+    let count = 0;
 
     for (const operation of this.#operations.values()) {
       if (!operation.cancelled) {
         operation.cancelled = true;
-        cancelledCount += 1;
+        count += 1;
       }
 
       if (!operation.signal.aborted) {
@@ -740,7 +713,7 @@ export class VideoEngine {
       }
     }
 
-    return cancelledCount;
+    return count;
   }
 
   release(id) {
@@ -777,9 +750,7 @@ export class VideoEngine {
   reset() {
     this.#assertActive();
 
-    const ids = new Set([
-      ...this.#videos.keys()
-    ]);
+    const ids = new Set(this.#videos.keys());
 
     const stateResult = safeStateUpdate(() =>
       this.#state.getAll()
@@ -825,9 +796,7 @@ export class VideoEngine {
   get(id) {
     this.#assertActive();
 
-    return this.#state.get(
-      normalizeId(id)
-    );
+    return this.#state.get(normalizeId(id));
   }
 
   getAll() {
@@ -839,11 +808,7 @@ export class VideoEngine {
   getVideo(id) {
     this.#assertActive();
 
-    return (
-      this.#videos.get(
-        normalizeId(id)
-      ) ?? null
-    );
+    return this.#videos.get(normalizeId(id)) ?? null;
   }
 
   has(id) {
@@ -911,7 +876,7 @@ export class VideoEngine {
       try {
         this.#loader.destroy();
       } catch {
-        // Continue cleaning up owned resources.
+        // Continue cleanup.
       }
     }
 
@@ -919,7 +884,7 @@ export class VideoEngine {
       try {
         this.#state.destroy();
       } catch {
-        // Cleanup is best-effort and idempotent.
+        // Continue cleanup.
       }
     }
 
@@ -932,4 +897,3 @@ export function createVideoEngine(options = {}) {
 }
 
 export default createVideoEngine;
-
