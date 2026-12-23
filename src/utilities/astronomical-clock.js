@@ -1,176 +1,138 @@
+
 /*
  * Mehrdad Moshtaqi Website
  * Astronomical Clock
- * Version: 1.0.1
+ * Version: 1.0.2
  *
- * Provides astronomical calculations for solar events.
+ * Provides timezone-independent solar calculations.
  *
- * Features:
- * - Solar position calculation.
- * - Sunrise and sunset calculation.
- * - Solar noon calculation.
- * - Civil twilight calculation.
+ * Responsibilities:
+ * - Solar position.
+ * - Sunrise and sunset.
+ * - Solar noon.
+ * - Civil twilight.
  * - Day/night determination.
- * - Polar day and polar night handling.
- * - Geographic coordinate validation.
- * - Timezone-independent UTC event timestamps.
+ * - Polar day and polar night.
  *
- * Notes:
- * - Calculations use the NOAA solar approximation.
- * - Results are estimates, not official astronomical observations.
- * - Geographic coordinates must be supplied by the caller.
- * - No geolocation permission is requested by this module.
+ * No geolocation permission is requested.
  */
 
 const DEG_TO_RAD = Math.PI / 180;
 const RAD_TO_DEG = 180 / Math.PI;
-
 const JULIAN_UNIX_EPOCH = 2440587.5;
 const JULIAN_CENTURY_DAYS = 36525;
+const DAY_MILLISECONDS = 86400000;
 
 const SOLAR_ZENITH = 90.833;
 const CIVIL_TWILIGHT_ZENITH = 96;
 
-const DAY_MILLISECONDS = 86400000;
+const isFiniteNumber = value =>
+  typeof value === "number" && Number.isFinite(value);
 
-const isFiniteNumber = (value) => {
-  return (
-    typeof value === "number" &&
-    Number.isFinite(value)
-  );
+const normalizeDegrees = value =>
+  ((value % 360) + 360) % 360;
+
+const normalizeMinutes = value =>
+  ((value % 1440) + 1440) % 1440;
+
+const degreesToRadians = value => value * DEG_TO_RAD;
+const radiansToDegrees = value => value * RAD_TO_DEG;
+
+const clamp = (value, min, max) =>
+  Math.min(max, Math.max(min, value));
+
+const validateCoordinates = (latitude, longitude) =>
+  isFiniteNumber(latitude) &&
+  isFiniteNumber(longitude) &&
+  latitude >= -90 &&
+  latitude <= 90 &&
+  longitude >= -180 &&
+  longitude <= 180;
+
+const normalizeDate = value => {
+  const date = value instanceof Date
+    ? new Date(value.getTime())
+    : new Date(value);
+
+  return Number.isFinite(date.getTime())
+    ? date
+    : null;
 };
 
-const normalizeDegrees = (value) => {
-  return ((value % 360) + 360) % 360;
-};
+const getUTCMidnight = date =>
+  new Date(Date.UTC(
+    date.getUTCFullYear(),
+    date.getUTCMonth(),
+    date.getUTCDate()
+  ));
 
-const normalizeRadians = (value) => {
-  return ((value % (2 * Math.PI)) + 2 * Math.PI) %
-    (2 * Math.PI);
-};
+const toJulianDay = date =>
+  date.getTime() / DAY_MILLISECONDS +
+  JULIAN_UNIX_EPOCH;
 
-const degreesToRadians = (degrees) => {
-  return degrees * DEG_TO_RAD;
-};
-
-const radiansToDegrees = (radians) => {
-  return radians * RAD_TO_DEG;
-};
-
-const clamp = (value, minimum, maximum) => {
-  return Math.min(
-    maximum,
-    Math.max(minimum, value)
-  );
-};
-
-const validateCoordinates = (latitude, longitude) => {
-  return (
-    isFiniteNumber(latitude) &&
-    isFiniteNumber(longitude) &&
-    latitude >= -90 &&
-    latitude <= 90 &&
-    longitude >= -180 &&
-    longitude <= 180
-  );
-};
-
-const toJulianDay = (date) => {
-  return (
-    date.getTime() / DAY_MILLISECONDS +
-    JULIAN_UNIX_EPOCH
-  );
-};
-
-const fromJulianDay = (julianDay) => {
-  return new Date(
-    (julianDay - JULIAN_UNIX_EPOCH) *
+const fromJulianDay = value =>
+  new Date(
+    (value - JULIAN_UNIX_EPOCH) *
     DAY_MILLISECONDS
   );
-};
 
-const toJulianCentury = (julianDay) => {
-  return (
-    julianDay - 2451545.0
-  ) / JULIAN_CENTURY_DAYS;
-};
+const toJulianCentury = value =>
+  (value - 2451545) / JULIAN_CENTURY_DAYS;
 
-const getGeometricMeanLongitude = (century) => {
-  return normalizeDegrees(
+const getMeanLongitude = century =>
+  normalizeDegrees(
     280.46646 +
     century * (
       36000.76983 +
       century * 0.0003032
     )
   );
-};
 
-const getGeometricMeanAnomaly = (century) => {
-  return (
-    357.52911 +
-    century * (
-      35999.05029 -
-      0.0001537 * century
-    )
+const getMeanAnomaly = century =>
+  357.52911 +
+  century * (
+    35999.05029 -
+    0.0001537 * century
   );
-};
 
-const getEarthOrbitEccentricity = (century) => {
-  return (
-    0.016708634 -
-    century * (
-      0.000042037 +
-      0.0000001267 * century
-    )
+const getOrbitEccentricity = century =>
+  0.016708634 -
+  century * (
+    0.000042037 +
+    0.0000001267 * century
   );
-};
 
-const getSunEquationOfCenter = (
-  century,
-  meanAnomaly
-) => {
-  const anomaly = degreesToRadians(meanAnomaly);
+const getEquationOfCenter = (century, anomaly) => {
+  const radians = degreesToRadians(anomaly);
 
   return (
-    Math.sin(anomaly) * (
+    Math.sin(radians) * (
       1.914602 -
       century * (
         0.004817 +
         0.000014 * century
       )
     ) +
-    Math.sin(2 * anomaly) * (
+    Math.sin(2 * radians) * (
       0.019993 -
       0.000101 * century
     ) +
-    Math.sin(3 * anomaly) * 0.000289
+    Math.sin(3 * radians) * 0.000289
   );
 };
 
-const getSunTrueLongitude = (century) => {
-  const meanLongitude =
-    getGeometricMeanLongitude(century);
-
-  const meanAnomaly =
-    getGeometricMeanAnomaly(century);
-
-  return (
-    meanLongitude +
-    getSunEquationOfCenter(
-      century,
-      meanAnomaly
-    )
+const getTrueLongitude = century =>
+  getMeanLongitude(century) +
+  getEquationOfCenter(
+    century,
+    getMeanAnomaly(century)
   );
-};
 
-const getSunApparentLongitude = (century) => {
-  const trueLongitude =
-    getSunTrueLongitude(century);
-
+const getApparentLongitude = century => {
   const omega = 125.04 - 1934.136 * century;
 
   return (
-    trueLongitude -
+    getTrueLongitude(century) -
     0.00569 -
     0.00478 * Math.sin(
       degreesToRadians(omega)
@@ -178,7 +140,7 @@ const getSunApparentLongitude = (century) => {
   );
 };
 
-const getMeanObliquity = (century) => {
+const getMeanObliquity = century => {
   const seconds =
     21.448 -
     century * (
@@ -189,13 +151,10 @@ const getMeanObliquity = (century) => {
       )
     );
 
-  return (
-    23 +
-    (26 + seconds / 60) / 60
-  );
+  return 23 + (26 + seconds / 60) / 60;
 };
 
-const getCorrectedObliquity = (century) => {
+const getCorrectedObliquity = century => {
   const omega = 125.04 - 1934.136 * century;
 
   return (
@@ -206,51 +165,61 @@ const getCorrectedObliquity = (century) => {
   );
 };
 
-const getSolarDeclination = (century) => {
+const getSolarDeclination = century => {
   const obliquity = degreesToRadians(
     getCorrectedObliquity(century)
   );
 
-  const apparentLongitude = degreesToRadians(
-    getSunApparentLongitude(century)
+  const longitude = degreesToRadians(
+    getApparentLongitude(century)
   );
 
   return Math.asin(
-    Math.sin(obliquity) *
-    Math.sin(apparentLongitude)
+    Math.sin(obliquity) * Math.sin(longitude)
   );
 };
 
-const getEquationOfTime = (century) => {
+const getEquationOfTime = century => {
   const obliquity = degreesToRadians(
     getCorrectedObliquity(century)
   );
 
-  const meanLongitude = degreesToRadians(
-    getGeometricMeanLongitude(century)
+  const longitude = degreesToRadians(
+    getMeanLongitude(century)
   );
 
-  const eccentricity =
-    getEarthOrbitEccentricity(century);
+  const eccentricity = getOrbitEccentricity(century);
 
-  const meanAnomaly = degreesToRadians(
-    getGeometricMeanAnomaly(century)
+  const anomaly = degreesToRadians(
+    getMeanAnomaly(century)
   );
 
   const y = Math.tan(obliquity / 2) ** 2;
 
   const equation =
-    y * Math.sin(2 * meanLongitude) -
-    2 * eccentricity * Math.sin(meanAnomaly) +
+    y * Math.sin(2 * longitude) -
+    2 * eccentricity * Math.sin(anomaly) +
     4 * eccentricity * y *
-      Math.sin(meanAnomaly) *
-      Math.cos(2 * meanLongitude) -
+      Math.sin(anomaly) *
+      Math.cos(2 * longitude) -
     0.5 * y ** 2 *
-      Math.sin(4 * meanLongitude) -
+      Math.sin(4 * longitude) -
     1.25 * eccentricity ** 2 *
-      Math.sin(2 * meanAnomaly);
+      Math.sin(2 * anomaly);
 
   return 4 * radiansToDegrees(equation);
+};
+
+const getSolarData = date => {
+  const century = toJulianCentury(
+    toJulianDay(date)
+  );
+
+  return {
+    century,
+    declination: getSolarDeclination(century),
+    equationOfTime: getEquationOfTime(century)
+  };
 };
 
 const getSolarHourAngle = (
@@ -258,59 +227,62 @@ const getSolarHourAngle = (
   declination,
   zenith
 ) => {
-  const latitudeRadians =
-    degreesToRadians(latitude);
+  const latitudeRadians = degreesToRadians(latitude);
+  const zenithRadians = degreesToRadians(zenith);
 
-  const zenithRadians =
-    degreesToRadians(zenith);
+  const denominator =
+    Math.cos(latitudeRadians) *
+    Math.cos(declination);
 
-  const cosine =
-    (
+  if (Math.abs(denominator) < 1e-12) {
+    const numerator =
       Math.cos(zenithRadians) -
       Math.sin(latitudeRadians) *
-      Math.sin(declination)
-    ) /
-    (
-      Math.cos(latitudeRadians) *
-      Math.cos(declination)
-    );
+      Math.sin(declination);
+
+    return {
+      status: numerator > 0
+        ? "polar-night"
+        : "polar-day",
+      angle: null
+    };
+  }
+
+  const cosine = (
+    Math.cos(zenithRadians) -
+    Math.sin(latitudeRadians) *
+    Math.sin(declination)
+  ) / denominator;
 
   if (cosine > 1) {
     return {
       status: "polar-night",
-      angle: null,
+      angle: null
     };
   }
 
   if (cosine < -1) {
     return {
       status: "polar-day",
-      angle: null,
+      angle: null
     };
   }
 
   return {
     status: "normal",
-    angle: Math.acos(
-      clamp(cosine, -1, 1)
-    ),
+    angle: Math.acos(clamp(cosine, -1, 1))
   };
 };
 
-const getSolarNoonJulianDay = (
-  date,
-  longitude
-) => {
-  const initialJulianDay = toJulianDay(date);
-
-  const initialCentury =
-    toJulianCentury(initialJulianDay);
+const getSolarNoonJulianDay = (date, longitude) => {
+  const initialDay = toJulianDay(date);
+  const initialCentury = toJulianCentury(initialDay);
 
   const initialEquation =
     getEquationOfTime(initialCentury);
 
   const approximateNoon =
-    initialJulianDay +
+    initialDay +
     (
       720 -
       4 * longitude -
@@ -324,7 +296,7 @@ const getSolarNoonJulianDay = (
     getEquationOfTime(refinedCentury);
 
   return (
-    initialJulianDay +
+    initialDay +
     (
       720 -
       4 * longitude -
@@ -333,7 +305,7 @@ const getSolarNoonJulianDay = (
   );
 };
 
-const getSolarEventJulianDay = (
+const getSolarEvent = (
   date,
   latitude,
   longitude,
@@ -348,51 +320,36 @@ const getSolarEventJulianDay = (
       longitude
     );
 
-  const century = toJulianCentury(
-    noonJulianDay
-  );
-
-  const declination =
-    getSolarDeclination(century);
+  const noonDate = fromJulianDay(noonJulianDay);
+  const solarData = getSolarData(noonDate);
 
   const hourAngle = getSolarHourAngle(
     latitude,
-    declination,
+    solarData.declination,
     zenith
   );
 
   if (hourAngle.status !== "normal") {
     return {
       status: hourAngle.status,
-      timestamp: null,
+      timestamp: null
     };
   }
 
-  const angleDegrees = radiansToDegrees(
-    hourAngle.angle
-  );
+  const angleDegrees =
+    radiansToDegrees(hourAngle.angle);
 
-  const eventMinutes =
-    isSunrise
-      ? 720 -
-        4 * longitude -
-        angleDegrees * 4 -
-        getEquationOfTime(century)
-      : 720 -
-        4 * longitude +
-        angleDegrees * 4 -
-        getEquationOfTime(century);
+  const offsetMinutes =
+    angleDegrees * 4;
 
-  const eventJulianDay =
-    Math.floor(toJulianDay(utcMidnight) - 0.5) +
-    0.5 +
-    eventMinutes / 1440;
+  const timestamp =
+    noonDate.getTime() +
+    (isSunrise ? -offsetMinutes : offsetMinutes) *
+      60000;
 
   return {
     status: "normal",
-    timestamp: fromJulianDay(
-      eventJulianDay
-    ).getTime(),
+    timestamp
   };
 };
 
@@ -401,14 +358,7 @@ const getSolarPositionAtDate = (
   latitude,
   longitude
 ) => {
-  const julianDay = toJulianDay(date);
-  const century = toJulianCentury(julianDay);
-
-  const declination =
-    getSolarDeclination(century);
-
-  const equationOfTime =
-    getEquationOfTime(century);
+  const solarData = getSolarData(date);
 
   const utcMinutes =
     date.getUTCHours() * 60 +
@@ -416,12 +366,11 @@ const getSolarPositionAtDate = (
     date.getUTCSeconds() / 60 +
     date.getUTCMilliseconds() / 60000;
 
-  const trueSolarMinutes =
-    (
-      utcMinutes +
-      equationOfTime +
-      4 * longitude
-    ) % 1440;
+  const trueSolarMinutes = normalizeMinutes(
+    utcMinutes +
+    solarData.equationOfTime +
+    4 * longitude
+  );
 
   const hourAngleDegrees =
     trueSolarMinutes / 4 - 180;
@@ -436,9 +385,9 @@ const getSolarPositionAtDate = (
   const zenith = Math.acos(
     clamp(
       Math.sin(latitudeRadians) *
-        Math.sin(declination) +
+        Math.sin(solarData.declination) +
       Math.cos(latitudeRadians) *
-        Math.cos(declination) *
+        Math.cos(solarData.declination) *
         Math.cos(hourAngle),
       -1,
       1
@@ -454,7 +403,7 @@ const getSolarPositionAtDate = (
         Math.sin(hourAngle),
         Math.cos(hourAngle) *
           Math.sin(latitudeRadians) -
-          Math.tan(declination) *
+          Math.tan(solarData.declination) *
           Math.cos(latitudeRadians)
       )
     ) + 180
@@ -463,20 +412,12 @@ const getSolarPositionAtDate = (
   return {
     elevation,
     azimuth,
-    declination: radiansToDegrees(declination),
-    equationOfTime,
-    hourAngle: hourAngleDegrees,
+    declination: radiansToDegrees(
+      solarData.declination
+    ),
+    equationOfTime: solarData.equationOfTime,
+    hourAngle: hourAngleDegrees
   };
-};
-
-const getUTCMidnight = (date) => {
-  return new Date(
-    Date.UTC(
-      date.getUTCFullYear(),
-      date.getUTCMonth(),
-      date.getUTCDate()
-    )
-  );
 };
 
 const getDailySolarEvents = (
@@ -484,7 +425,7 @@ const getDailySolarEvents = (
   latitude,
   longitude
 ) => {
-  const sunrise = getSolarEventJulianDay(
+  const sunrise = getSolarEvent(
     date,
     latitude,
     longitude,
@@ -492,7 +433,7 @@ const getDailySolarEvents = (
     true
   );
 
-  const sunset = getSolarEventJulianDay(
+  const sunset = getSolarEvent(
     date,
     latitude,
     longitude,
@@ -500,7 +441,7 @@ const getDailySolarEvents = (
     false
   );
 
-  const civilDawn = getSolarEventJulianDay(
+  const civilDawn = getSolarEvent(
     date,
     latitude,
     longitude,
@@ -508,7 +449,7 @@ const getDailySolarEvents = (
     true
   );
 
-  const civilDusk = getSolarEventJulianDay(
+  const civilDusk = getSolarEvent(
     date,
     latitude,
     longitude,
@@ -521,21 +462,18 @@ const getDailySolarEvents = (
     longitude
   );
 
-  const statuses = [
-    sunrise.status,
-    sunset.status,
-  ];
-
-  let dayNightStatus = "normal";
+  let status = "normal";
 
   if (
-    statuses.includes("polar-day")
+    sunrise.status === "polar-day" ||
+    sunset.status === "polar-day"
   ) {
-    dayNightStatus = "polar-day";
+    status = "polar-day";
   } else if (
-    statuses.includes("polar-night")
+    sunrise.status === "polar-night" ||
+    sunset.status === "polar-night"
   ) {
-    dayNightStatus = "polar-night";
+    status = "polar-night";
   }
 
   return {
@@ -545,23 +483,23 @@ const getDailySolarEvents = (
     civilDawn: civilDawn.timestamp,
     civilDusk: civilDusk.timestamp,
     solarNoon: fromJulianDay(solarNoon).getTime(),
-    status: dayNightStatus,
+    status
   };
 };
+
+const validateInput = (date, latitude, longitude) => (
+  date !== null &&
+  validateCoordinates(latitude, longitude)
+);
 
 export const getSolarPosition = (
   date = new Date(),
   latitude,
   longitude
 ) => {
-  const normalizedDate = date instanceof Date
-    ? new Date(date.getTime())
-    : new Date(date);
+  const normalizedDate = normalizeDate(date);
 
-  if (
-    Number.isNaN(normalizedDate.getTime()) ||
-    !validateCoordinates(latitude, longitude)
-  ) {
+  if (!validateInput(normalizedDate, latitude, longitude)) {
     return null;
   }
 
@@ -577,14 +515,9 @@ export const getSunriseSunset = (
   latitude,
   longitude
 ) => {
-  const normalizedDate = date instanceof Date
-    ? new Date(date.getTime())
-    : new Date(date);
+  const normalizedDate = normalizeDate(date);
 
-  if (
-    Number.isNaN(normalizedDate.getTime()) ||
-    !validateCoordinates(latitude, longitude)
-  ) {
+  if (!validateInput(normalizedDate, latitude, longitude)) {
     return null;
   }
 
@@ -599,43 +532,30 @@ export const getSunrise = (
   date = new Date(),
   latitude,
   longitude
-) => {
-  const events = getSunriseSunset(
-    date,
-    latitude,
-    longitude
-  );
-
-  return events?.sunrise ?? null;
-};
+) => getSunriseSunset(
+  date,
+  latitude,
+  longitude
+)?.sunrise ?? null;
 
 export const getSunset = (
   date = new Date(),
   latitude,
   longitude
-) => {
-  const events = getSunriseSunset(
-    date,
-    latitude,
-    longitude
-  );
-
-  return events?.sunset ?? null;
-};
+) => getSunriseSunset(
+  date,
+  latitude,
+  longitude
+)?.sunset ?? null;
 
 export const getSolarNoon = (
   date = new Date(),
   latitude,
   longitude
 ) => {
-  const normalizedDate = date instanceof Date
-    ? new Date(date.getTime())
-    : new Date(date);
+  const normalizedDate = normalizeDate(date);
 
-  if (
-    Number.isNaN(normalizedDate.getTime()) ||
-    !validateCoordinates(latitude, longitude)
-  ) {
+  if (!validateInput(normalizedDate, latitude, longitude)) {
     return null;
   }
 
@@ -652,18 +572,13 @@ export const getCivilTwilight = (
   latitude,
   longitude
 ) => {
-  const normalizedDate = date instanceof Date
-    ? new Date(date.getTime())
-    : new Date(date);
+  const normalizedDate = normalizeDate(date);
 
-  if (
-    Number.isNaN(normalizedDate.getTime()) ||
-    !validateCoordinates(latitude, longitude)
-  ) {
+  if (!validateInput(normalizedDate, latitude, longitude)) {
     return null;
   }
 
-  const dawn = getSolarEventJulianDay(
+  const dawn = getSolarEvent(
     normalizedDate,
     latitude,
     longitude,
@@ -671,7 +586,7 @@ export const getCivilTwilight = (
     true
   );
 
-  const dusk = getSolarEventJulianDay(
+  const dusk = getSolarEvent(
     normalizedDate,
     latitude,
     longitude,
@@ -682,10 +597,9 @@ export const getCivilTwilight = (
   return {
     dawn: dawn.timestamp,
     dusk: dusk.timestamp,
-    status:
-      dawn.status === dusk.status
-        ? dawn.status
-        : "normal",
+    status: dawn.status === dusk.status
+      ? dawn.status
+      : "normal"
   };
 };
 
@@ -694,14 +608,9 @@ export const getDayNight = (
   latitude,
   longitude
 ) => {
-  const normalizedDate = date instanceof Date
-    ? new Date(date.getTime())
-    : new Date(date);
+  const normalizedDate = normalizeDate(date);
 
-  if (
-    Number.isNaN(normalizedDate.getTime()) ||
-    !validateCoordinates(latitude, longitude)
-  ) {
+  if (!validateInput(normalizedDate, latitude, longitude)) {
     return "unknown";
   }
 
@@ -711,13 +620,8 @@ export const getDayNight = (
     longitude
   );
 
-  if (events.status === "polar-day") {
-    return "day";
-  }
-
-  if (events.status === "polar-night") {
-    return "night";
-  }
+  if (events.status === "polar-day") return "day";
+  if (events.status === "polar-night") return "night";
 
   if (
     events.sunrise === null ||
@@ -756,65 +660,36 @@ export const getDaylightDuration = (
   return events.sunset - events.sunrise;
 };
 
-export const getSolarEventDate = (timestamp) => {
-  if (
-    !isFiniteNumber(timestamp)
-  ) {
-    return null;
-  }
+export const getSolarEventDate = timestamp => {
+  if (!isFiniteNumber(timestamp)) return null;
 
   const date = new Date(timestamp);
 
-  return Number.isNaN(date.getTime())
-    ? null
-    : date;
-};
-
-export const getSolarEventISO = (timestamp) => {
-  const date = getSolarEventDate(timestamp);
-
-  return date
-    ? date.toISOString()
+  return Number.isFinite(date.getTime())
+    ? date
     : null;
 };
 
-export const isDay = (
-  date,
-  latitude,
-  longitude
-) => {
-  return getDayNight(
-    date,
-    latitude,
-    longitude
-  ) === "day";
+export const getSolarEventISO = timestamp => {
+  const date = getSolarEventDate(timestamp);
+
+  return date ? date.toISOString() : null;
 };
 
-export const isNight = (
-  date,
-  latitude,
-  longitude
-) => {
-  return getDayNight(
-    date,
-    latitude,
-    longitude
-  ) === "night";
-};
+export const isDay = (date, latitude, longitude) =>
+  getDayNight(date, latitude, longitude) === "day";
+
+export const isNight = (date, latitude, longitude) =>
+  getDayNight(date, latitude, longitude) === "night";
 
 export const getSolarDayPhase = (
   date = new Date(),
   latitude,
   longitude
 ) => {
-  const normalizedDate = date instanceof Date
-    ? new Date(date.getTime())
-    : new Date(date);
+  const normalizedDate = normalizeDate(date);
 
-  if (
-    Number.isNaN(normalizedDate.getTime()) ||
-    !validateCoordinates(latitude, longitude)
-  ) {
+  if (!validateInput(normalizedDate, latitude, longitude)) {
     return "unknown";
   }
 
@@ -824,13 +699,8 @@ export const getSolarDayPhase = (
     longitude
   );
 
-  if (events.status === "polar-day") {
-    return "polar-day";
-  }
-
-  if (events.status === "polar-night") {
-    return "polar-night";
-  }
+  if (events.status === "polar-day") return "polar-day";
+  if (events.status === "polar-night") return "polar-night";
 
   if (
     events.civilDawn === null ||
@@ -850,17 +720,8 @@ export const getSolarDayPhase = (
     return "night";
   }
 
-  if (
-    timestamp < events.sunrise
-  ) {
-    return "dawn";
-  }
-
-  if (
-    timestamp < events.sunset
-  ) {
-    return "day";
-  }
+  if (timestamp < events.sunrise) return "dawn";
+  if (timestamp < events.sunset) return "day";
 
   return "dusk";
 };
@@ -876,35 +737,22 @@ export const getSolarEventSummary = (
     longitude
   );
 
-  if (!events) {
-    return null;
-  }
+  if (!events) return null;
 
   return {
-    date: events.date,
-    status: events.status,
-    sunrise: events.sunrise,
-    sunset: events.sunset,
-    civilDawn: events.civilDawn,
-    civilDusk: events.civilDusk,
-    solarNoon: events.solarNoon,
+    ...events,
     daylightDuration:
       events.sunrise !== null &&
       events.sunset !== null
         ? events.sunset - events.sunrise
-        : null,
+        : null
   };
 };
 
 export const validateSolarCoordinates = (
   latitude,
   longitude
-) => {
-  return validateCoordinates(
-    latitude,
-    longitude
-  );
-};
+) => validateCoordinates(latitude, longitude);
 
 export default Object.freeze({
   getSolarPosition,
@@ -921,5 +769,5 @@ export default Object.freeze({
   isNight,
   getSolarDayPhase,
   getSolarEventSummary,
-  validateSolarCoordinates,
+  validateSolarCoordinates
 });
