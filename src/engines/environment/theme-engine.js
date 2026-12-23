@@ -2,21 +2,26 @@
 /*
  * Mehrdad Moshtaqi Website
  * UI Theme Engine
- * Version: 1.0.1
+ * Version: 1.0.2
  *
  * Responsibilities:
- * - Light and Dark UI themes
- * - Automatic operating-system preference
- * - Manual user preference
- * - Persistent preference
- * - System theme change detection
+ * - Light and dark UI themes.
+ * - Automatic operating-system preference.
+ * - Manual user preference.
+ * - Persistent preference.
+ * - System theme change detection.
  *
  * Not responsible for astronomical day/night.
  */
 
+import {
+  getEnvironmentConfig,
+  resolveThemePreference,
+  getRuntimeEnvironment
+} from "../../config/environment-config.js";
+
 const DEFAULTS = {
   storageKey: "mehrdad-ui-theme",
-  defaultPreference: "auto",
   debug: false
 };
 
@@ -28,16 +33,38 @@ const VALID_PREFERENCES = [
 
 export class ThemeEngine {
   constructor(options = {}) {
+    if (
+      options === null ||
+      typeof options !== "object" ||
+      Array.isArray(options)
+    ) {
+      throw new TypeError("ThemeEngine options must be an object.");
+    }
+
+    const environment = options.environmentConfig ||
+      getEnvironmentConfig();
+
+    this.environmentConfig = environment.theme;
+
     this.config = {
       ...DEFAULTS,
       ...options
     };
 
+    if (
+      typeof this.config.storageKey !== "string" ||
+      !this.config.storageKey.trim()
+    ) {
+      throw new TypeError("Invalid theme storage key.");
+    }
+
     this.storage = options.storage === undefined
       ? this.getStorage()
       : options.storage;
 
-    this.preference = this.config.defaultPreference;
+    this.preference =
+      this.environmentConfig.defaultPreference;
+
     this.theme = "light";
 
     this.listeners = new Set();
@@ -52,8 +79,8 @@ export class ThemeEngine {
 
   getStorage() {
     try {
-      return typeof localStorage !== "undefined"
-        ? localStorage
+      return typeof window !== "undefined"
+        ? window.localStorage
         : null;
     } catch {
       return null;
@@ -74,16 +101,20 @@ export class ThemeEngine {
       return "light";
     }
 
-    return window.matchMedia(
-      "(prefers-color-scheme: dark)"
-    ).matches
-      ? "dark"
-      : "light";
+    try {
+      return window.matchMedia(
+        "(prefers-color-scheme: dark)"
+      ).matches
+        ? "dark"
+        : "light";
+    } catch {
+      return "light";
+    }
   }
 
   loadPreference() {
     if (!this.storage) {
-      return this.config.defaultPreference;
+      return this.environmentConfig.defaultPreference;
     }
 
     try {
@@ -91,16 +122,17 @@ export class ThemeEngine {
         this.config.storageKey
       );
 
-      return VALID_PREFERENCES.includes(saved)
+      return VALID_PREFERENCES.includes(saved) &&
+        this.environmentConfig.supportedPreferences.includes(saved)
         ? saved
-        : this.config.defaultPreference;
+        : this.environmentConfig.defaultPreference;
     } catch {
-      return this.config.defaultPreference;
+      return this.environmentConfig.defaultPreference;
     }
   }
 
   savePreference(preference) {
-    if (!this.storage) return;
+    if (!this.storage) return false;
 
     try {
       if (preference === "auto") {
@@ -113,23 +145,34 @@ export class ThemeEngine {
           preference
         );
       }
+
+      return true;
     } catch (error) {
       this.log("Preference storage unavailable.", error);
+      return false;
     }
   }
 
   resolveTheme() {
-    if (this.preference === "light") return "light";
-    if (this.preference === "dark") return "dark";
+    if (!this.environmentConfig.enabled) {
+      return "light";
+    }
 
-    return this.detectSystemTheme();
+    return resolveThemePreference(
+      this.preference,
+      getRuntimeEnvironment(),
+      {
+        theme: this.environmentConfig
+      }
+    );
   }
 
   getState() {
     return {
       preference: this.preference,
       theme: this.theme,
-      isManual: this.preference !== "auto"
+      isManual: this.preference !== "auto",
+      enabled: this.environmentConfig.enabled
     };
   }
 
@@ -166,32 +209,31 @@ export class ThemeEngine {
       typeof window !== "undefined" &&
       typeof window.dispatchEvent === "function"
     ) {
-      let browserEvent = null;
+      try {
+        const EventConstructor =
+          window.CustomEvent ||
+          (typeof CustomEvent !== "undefined"
+            ? CustomEvent
+            : null);
 
-      if (typeof CustomEvent === "function") {
-        browserEvent = new CustomEvent("sitethemechange", {
-          detail: event
-        });
-      } else if (
-        typeof document !== "undefined" &&
-        typeof document.createEvent === "function"
-      ) {
-        browserEvent = document.createEvent("CustomEvent");
-        browserEvent.initCustomEvent(
-          "sitethemechange",
-          false,
-          false,
-          event
-        );
-      }
-
-      if (browserEvent) {
-        window.dispatchEvent(browserEvent);
+        if (EventConstructor) {
+          window.dispatchEvent(
+            new EventConstructor("sitethemechange", {
+              detail: event
+            })
+          );
+        }
+      } catch (error) {
+        this.log("Theme event dispatch failed.", error);
       }
     }
   }
 
-  applyTheme(theme, reason = "update", notifyWhenUnchanged = false) {
+  applyTheme(
+    theme,
+    reason = "update",
+    notifyWhenUnchanged = false
+  ) {
     if (
       this.destroyed ||
       !["light", "dark"].includes(theme)
@@ -204,19 +246,23 @@ export class ThemeEngine {
     this.theme = theme;
 
     if (typeof document !== "undefined") {
-      const root = document.documentElement;
+      try {
+        const root = document.documentElement;
 
-      root.dataset.colorTheme = theme;
+        root.dataset.colorTheme = theme;
 
-      root.classList.toggle(
-        "theme-light",
-        theme === "light"
-      );
+        root.classList.toggle(
+          "theme-light",
+          theme === "light"
+        );
 
-      root.classList.toggle(
-        "theme-dark",
-        theme === "dark"
-      );
+        root.classList.toggle(
+          "theme-dark",
+          theme === "dark"
+        );
+      } catch (error) {
+        this.log("Unable to apply document theme.", error);
+      }
     }
 
     if (changed || notifyWhenUnchanged) {
@@ -227,15 +273,19 @@ export class ThemeEngine {
   }
 
   setPreference(preference) {
-    if (!VALID_PREFERENCES.includes(preference)) {
+    if (
+      !VALID_PREFERENCES.includes(preference) ||
+      !this.environmentConfig.supportedPreferences.includes(preference)
+    ) {
       throw new TypeError(
-        "Theme preference must be auto, light or dark."
+        "Unsupported theme preference."
       );
     }
 
     if (this.destroyed) return this.getState();
 
-    const preferenceChanged = this.preference !== preference;
+    const preferenceChanged =
+      this.preference !== preference;
 
     this.preference = preference;
 
@@ -273,32 +323,43 @@ export class ThemeEngine {
     }
 
     this.applyTheme(
-      this.detectSystemTheme(),
+      this.resolveTheme(),
       "system"
     );
   }
 
   initializeSystemListener() {
     if (
+      !this.environmentConfig.enabled ||
+      !this.environmentConfig.followSystemPreference ||
       typeof window === "undefined" ||
       typeof window.matchMedia !== "function"
     ) {
       return;
     }
 
-    this.mediaQuery = window.matchMedia(
-      "(prefers-color-scheme: dark)"
-    );
+    try {
+      this.mediaQuery = window.matchMedia(
+        "(prefers-color-scheme: dark)"
+      );
 
-    if (this.mediaQuery.addEventListener) {
-      this.mediaQuery.addEventListener(
-        "change",
-        this.handleSystemChange
-      );
-    } else if (this.mediaQuery.addListener) {
-      this.mediaQuery.addListener(
-        this.handleSystemChange
-      );
+      if (
+        typeof this.mediaQuery.addEventListener === "function"
+      ) {
+        this.mediaQuery.addEventListener(
+          "change",
+          this.handleSystemChange
+        );
+      } else if (
+        typeof this.mediaQuery.addListener === "function"
+      ) {
+        this.mediaQuery.addListener(
+          this.handleSystemChange
+        );
+      }
+    } catch (error) {
+      this.mediaQuery = null;
+      this.log("System theme listener unavailable.", error);
     }
   }
 
@@ -333,15 +394,23 @@ export class ThemeEngine {
     this.started = false;
 
     if (this.mediaQuery) {
-      if (this.mediaQuery.removeEventListener) {
-        this.mediaQuery.removeEventListener(
-          "change",
-          this.handleSystemChange
-        );
-      } else if (this.mediaQuery.removeListener) {
-        this.mediaQuery.removeListener(
-          this.handleSystemChange
-        );
+      try {
+        if (
+          typeof this.mediaQuery.removeEventListener === "function"
+        ) {
+          this.mediaQuery.removeEventListener(
+            "change",
+            this.handleSystemChange
+          );
+        } else if (
+          typeof this.mediaQuery.removeListener === "function"
+        ) {
+          this.mediaQuery.removeListener(
+            this.handleSystemChange
+          );
+        }
+      } catch (error) {
+        this.log("System listener cleanup failed.", error);
       }
     }
 
