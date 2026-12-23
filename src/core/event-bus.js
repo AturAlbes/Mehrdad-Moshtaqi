@@ -1,4 +1,3 @@
-
 /*
  * Mehrdad Moshtaqi Website
  * Event Bus
@@ -16,273 +15,337 @@
  * - Lifecycle cleanup.
  */
 
-const isValidEventName = (value) =>
-  typeof value === "string" && value.trim().length > 0;
+const DEFAULT_CONFIG = {
+  strict: false,
+  onError: null,
+};
 
-const isValidListener = (value) =>
-  typeof value === "function";
+/**
+ * @typedef {Object} Subscription
+ * @property {string} event - Event name.
+ * @property {Function} handler - Registered callback.
+ * @property {boolean} once - Whether the subscription is one-shot.
+ * @property {boolean} active - Whether the subscription is still active.
+ * @property {Function} unsubscribe - Removes this subscription.
+ */
 
-export class EventBus {
-  #listeners = new Map();
-  #onError;
-  #destroyed = false;
+/**
+ * @typedef {Object} EventBusConfig
+ * @property {boolean} [strict=false] - Throw on invalid event names.
+ * @property {Function|null} [onError=null] - Error reporting callback.
+ */
 
-  constructor(options = {}) {
-    if (
-      options === null ||
-      typeof options !== "object" ||
-      Array.isArray(options)
-    ) {
-      throw new TypeError("EventBus options must be an object.");
-    }
-
-    if (options.onError != null && !isValidListener(options.onError)) {
-      throw new TypeError("EventBus onError must be a function.");
-    }
-
-    this.#onError = options.onError ?? null;
+/**
+ * Centralized event bus for application-wide event communication.
+ *
+ * The bus isolates listener errors, supports one-shot subscriptions,
+ * and allows safe removal of listeners while an event is being dispatched.
+ */
+class EventBus {
+  /**
+   * @param {EventBusConfig} [config] - Optional configuration.
+   */
+  constructor(config = {}) {
+    this._config = { ...DEFAULT_CONFIG, ...config };
+    this._listeners = new Map();
+    this._subscriptions = new Set();
+    this._dispatchStack = [];
   }
 
-  #assertActive() {
-    if (this.#destroyed) {
-      throw new Error("EventBus has been destroyed.");
-    }
-  }
+  /**
+   * Register a listener for an event.
+   *
+   * @param {string} event - Event name.
+   * @param {Function} handler - Listener callback.
+   * @param {Object} [options] - Subscription options.
+   * @param {boolean} [options.once=false] - Remove after first dispatch.
+   * @returns {Subscription} Subscription handle.
+   */
+  subscribe(event, handler, options = {}) {
+    this._assertValidEvent(event);
+    this._assertValidHandler(handler);
 
-  #normalizeEventName(eventName) {
-    if (!isValidEventName(eventName)) {
-      throw new TypeError("Event name must be a non-empty string.");
-    }
-
-    return eventName.trim();
-  }
-
-  #getOrCreateEntries(name) {
-    let entries = this.#listeners.get(name);
-
-    if (!entries) {
-      entries = new Set();
-      this.#listeners.set(name, entries);
-    }
-
-    return entries;
-  }
-
-  #removeEntry(name, entry) {
-    if (!entry.active) {
-      return false;
-    }
-
-    entry.active = false;
-
-    const entries = this.#listeners.get(name);
-
-    if (!entries) {
-      return false;
-    }
-
-    const removed = entries.delete(entry);
-
-    if (entries.size === 0) {
-      this.#listeners.delete(name);
-    }
-
-    return removed;
-  }
-
-  #reportError(error, context) {
-    if (!this.#onError) {
-      return;
-    }
-
-    try {
-      const result = this.#onError(error, context);
-
-      if (result && typeof result.then === "function") {
-        Promise.resolve(result).catch(() => {
-          // Reporting failures must not create unhandled rejections.
-        });
-      }
-    } catch {
-      // Reporting failures must not interrupt event dispatch.
-    }
-  }
-
-  #subscribe(eventName, listener, once) {
-    this.#assertActive();
-
-    const name = this.#normalizeEventName(eventName);
-
-    if (!isValidListener(listener)) {
-      throw new TypeError("Event listener must be a function.");
-    }
-
-    const entry = { listener, once, active: true };
-    this.#getOrCreateEntries(name).add(entry);
-
-    return () => this.#removeEntry(name, entry);
-  }
-
-  on(eventName, listener) {
-    return this.#subscribe(eventName, listener, false);
-  }
-
-  once(eventName, listener) {
-    return this.#subscribe(eventName, listener, true);
-  }
-
-  off(eventName, listener) {
-    this.#assertActive();
-
-    const name = this.#normalizeEventName(eventName);
-
-    if (!isValidListener(listener)) {
-      throw new TypeError("Event listener must be a function.");
-    }
-
-    const entries = this.#listeners.get(name);
-
-    if (!entries) {
-      return false;
-    }
-
-    let removed = false;
-
-    for (const entry of [...entries]) {
-      if (entry.listener === listener) {
-        removed = this.#removeEntry(name, entry) || removed;
-      }
-    }
-
-    return removed;
-  }
-
-  emit(eventName, payload) {
-    this.#assertActive();
-
-    const name = this.#normalizeEventName(eventName);
-    const entries = this.#listeners.get(name);
-
-    if (!entries || entries.size === 0) {
-      return { emitted: false, listenerCount: 0, errors: [] };
-    }
-
-    const snapshot = [...entries];
-    const errors = [];
-    let invoked = 0;
-    let pending = 0;
-
-    for (const entry of snapshot) {
-      if (!entry.active) {
-        continue;
-      }
-
-      if (entry.once) {
-        this.#removeEntry(name, entry);
-      }
-
-      try {
-        const result = entry.listener(payload, name);
-        invoked += 1;
-
-        if (result !== null && result !== undefined) {
-          const then = result.then;
-
-          if (typeof then === "function") {
-            pending += 1;
-
-            Promise.resolve(result).catch((error) => {
-              errors.push(error);
-              this.#reportError(error, {
-                eventName: name,
-                listener: entry.listener,
-                payload,
-                asynchronous: true
-              });
-            });
-          }
-        }
-      } catch (error) {
-        errors.push(error);
-        this.#reportError(error, {
-          eventName: name,
-          listener: entry.listener,
-          payload,
-          asynchronous: false
-        });
-      }
-    }
-
-    return {
-      emitted: invoked > 0,
-      listenerCount: invoked,
-      pending,
-      errors
+    const once = Boolean(options.once);
+    const subscription = {
+      event,
+      handler,
+      once,
+      active: true,
+      unsubscribe: () => this.unsubscribe(subscription),
     };
+
+    if (!this._listeners.has(event)) {
+      this._listeners.set(event, new Set());
+    }
+    this._listeners.get(event).add(subscription);
+    this._subscriptions.add(subscription);
+
+    return subscription;
   }
 
-  listenerCount(eventName) {
-    this.#assertActive();
-
-    const name = this.#normalizeEventName(eventName);
-    return this.#listeners.get(name)?.size ?? 0;
+  /**
+   * Register a one-shot listener for an event.
+   *
+   * @param {string} event - Event name.
+   * @param {Function} handler - Listener callback.
+   * @returns {Subscription} Subscription handle.
+   */
+  subscribeOnce(event, handler) {
+    return this.subscribe(event, handler, { once: true });
   }
 
-  hasListeners(eventName) {
-    return this.listenerCount(eventName) > 0;
-  }
+  /**
+   * Remove a listener from an event.
+   *
+   * @param {string} event - Event name.
+   * @param {Function} handler - The callback originally registered.
+   * @returns {boolean} True if a listener was removed.
+   */
+  unsubscribe(event, handler) {
+    const set = this._listeners.get(event);
+    if (!set) return false;
 
-  eventNames() {
-    this.#assertActive();
-    return [...this.#listeners.keys()];
-  }
-
-  clear(eventName) {
-    this.#assertActive();
-
-    if (eventName === undefined) {
-      for (const entries of this.#listeners.values()) {
-        for (const entry of entries) {
-          entry.active = false;
-        }
+    for (const subscription of set) {
+      if (subscription.handler === handler) {
+        this._removeSubscription(subscription);
+        return true;
       }
-
-      this.#listeners.clear();
-      return true;
     }
+    return false;
+  }
 
-    const name = this.#normalizeEventName(eventName);
-    const entries = this.#listeners.get(name);
-
-    if (!entries) {
-      return false;
-    }
-
-    for (const entry of entries) {
-      entry.active = false;
-    }
-
-    this.#listeners.delete(name);
+  /**
+   * Remove a subscription using its handle.
+   *
+   * @param {Subscription} subscription - Subscription to remove.
+   * @returns {boolean} True if removed.
+   */
+  removeSubscription(subscription) {
+    if (!subscription || !this._subscriptions.has(subscription)) return false;
+    this._removeSubscription(subscription);
     return true;
   }
 
-  destroy() {
-    if (this.#destroyed) {
-      return;
+  /**
+   * Emit an event to all registered listeners.
+   *
+   * @param {string} event - Event name.
+   * @param {*} [payload] - Payload passed to listeners.
+   * @returns {number} Number of listeners that were invoked.
+   */
+  publish(event, payload) {
+    this._assertValidEvent(event);
+
+    const set = this._listeners.get(event);
+    if (!set || set.size === 0) return 0;
+
+    const snapshot = Array.from(set);
+    this._dispatchStack.push(event);
+
+    let invoked = 0;
+    for (const subscription of snapshot) {
+      if (!subscription.active) continue;
+
+      if (subscription.once) {
+        this._removeSubscription(subscription);
+      }
+
+      invoked++;
+      this._invoke(subscription, payload);
     }
 
+    this._dispatchStack.pop();
+    return invoked;
+  }
+
+  /**
+   * Asynchronously emit an event to all registered listeners.
+   *
+   * @param {string} event - Event name.
+   * @param {*} [payload] - Payload passed to listeners.
+   * @returns {Promise<number>} Number of listeners invoked.
+   */
+  async publishAsync(event, payload) {
+    this._assertValidEvent(event);
+
+    const set = this._listeners.get(event);
+    if (!set || set.size === 0) return 0;
+
+    const snapshot = Array.from(set);
+    this._dispatchStack.push(event);
+
+    let invoked = 0;
+    for (const subscription of snapshot) {
+      if (!subscription.active) continue;
+
+      if (subscription.once) {
+        this._removeSubscription(subscription);
+      }
+
+      invoked++;
+      await this._invokeAsync(subscription, payload);
+    }
+
+    this._dispatchStack.pop();
+    return invoked;
+  }
+
+  /**
+   * Check whether an event has any active listeners.
+   *
+   * @param {string} event - Event name.
+   * @returns {boolean} True if at least one listener is registered.
+   */
+  hasListeners(event) {
+    const set = this._listeners.get(event);
+    return Boolean(set && set.size > 0);
+  }
+
+  /**
+   * Return the number of active listeners for an event.
+   *
+   * @param {string} event - Event name.
+   * @returns {number} Listener count.
+   */
+  listenerCount(event) {
+    const set = this._listeners.get(event);
+    return set ? set.size : 0;
+  }
+
+  /**
+   * Return the list of event names with at least one listener.
+   *
+   * @returns {string[]} Event names.
+   */
+  eventNames() {
+    return Array.from(this._listeners.keys());
+  }
+
+  /**
+   * Remove all listeners for a specific event.
+   *
+   * @param {string} event - Event name.
+   * @returns {number} Number of removed listeners.
+   */
+  removeAllListeners(event) {
+    const set = this._listeners.get(event);
+    if (!set) return 0;
+
+    const removed = set.size;
+    for (const subscription of Array.from(set)) {
+      this._removeSubscription(subscription);
+    }
+    return removed;
+  }
+
+  /**
+   * Remove all listeners for all events.
+   *
+   * @returns {number} Number of removed listeners.
+   */
+  clear() {
+    const removed = this._subscriptions.size;
+    for (const subscription of Array.from(this._subscriptions)) {
+      this._removeSubscription(subscription);
+    }
+    return removed;
+  }
+
+  /**
+   * Release resources held by the bus.
+   */
+  destroy() {
     this.clear();
-    this.#onError = null;
-    this.#destroyed = true;
+    this._dispatchStack.length = 0;
   }
 
-  get destroyed() {
-    return this.#destroyed;
+  /**
+   * @private
+   * @param {Subscription} subscription
+   */
+  _removeSubscription(subscription) {
+    subscription.active = false;
+    this._subscriptions.delete(subscription);
+
+    const set = this._listeners.get(subscription.event);
+    if (set) {
+      set.delete(subscription);
+      if (set.size === 0) {
+        this._listeners.delete(subscription.event);
+      }
+    }
+  }
+
+  /**
+   * @private
+   * @param {Subscription} subscription
+   * @param {*} payload
+   */
+  _invoke(subscription, payload) {
+    try {
+      const result = subscription.handler(payload);
+      if (result && typeof result.catch === 'function') {
+        result.catch((error) => this._reportError(error, subscription));
+      }
+    } catch (error) {
+      this._reportError(error, subscription);
+    }
+  }
+
+  /**
+   * @private
+   * @param {Subscription} subscription
+   * @param {*} payload
+   */
+  async _invokeAsync(subscription, payload) {
+    try {
+      await subscription.handler(payload);
+    } catch (error) {
+      this._reportError(error, subscription);
+    }
+  }
+
+  /**
+   * @private
+   * @param {Error} error
+   * @param {Subscription} subscription
+   */
+  _reportError(error, subscription) {
+    if (typeof this._config.onError === 'function') {
+      try {
+        this._config.onError(error, {
+          event: subscription.event,
+          handler: subscription.handler,
+        });
+      } catch (_) {
+        /* ignore error reporter failure */
+      }
+    }
+  }
+
+  /**
+   * @private
+   * @param {string} event
+   */
+  _assertValidEvent(event) {
+    if (typeof event !== 'string' || event.length === 0) {
+      throw new TypeError('Event name must be a non-empty string.');
+    }
+    if (this._config.strict && !/^[a-z0-9:_-]+$/i.test(event)) {
+      throw new Error(`Invalid event name: "${event}"`);
+    }
+  }
+
+  /**
+   * @private
+   * @param {*} handler
+   */
+  _assertValidHandler(handler) {
+    if (typeof handler !== 'function') {
+      throw new TypeError('Event handler must be a function.');
+    }
   }
 }
 
-export function createEventBus(options = {}) {
-  return new EventBus(options);
-}
-
-export default createEventBus;
+export { EventBus };
+export default EventBus;
