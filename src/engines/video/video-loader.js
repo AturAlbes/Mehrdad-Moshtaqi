@@ -2,7 +2,7 @@
 /*
  * Mehrdad Moshtaqi Website
  * Video Loader
- * Version: 1.0.0
+ * Version: 1.0.1
  *
  * Responsibilities:
  * - Create and load HTML video elements.
@@ -74,9 +74,7 @@ function normalizeOptions(options = {}) {
 
   const preload = options.preload ?? "auto";
 
-  if (
-    !["none", "metadata", "auto"].includes(preload)
-  ) {
+  if (!["none", "metadata", "auto"].includes(preload)) {
     throw new TypeError(
       "preload must be none, metadata or auto."
     );
@@ -121,6 +119,17 @@ function normalizeOptions(options = {}) {
     );
   }
 
+  const attributes = options.attributes ?? {};
+
+  if (
+    !isObject(attributes) ||
+    Array.isArray(attributes)
+  ) {
+    throw new TypeError(
+      "attributes must be an object."
+    );
+  }
+
   return {
     ...options,
     timeout,
@@ -133,24 +142,16 @@ function normalizeOptions(options = {}) {
     autoplay: Boolean(options.autoplay),
     controls: Boolean(options.controls),
     playsInline: options.playsInline !== false,
-    deferSrc: Boolean(options.deferSrc)
+    attributes
   };
 }
 
-function getVideoConstructor() {
-  if (typeof document === "undefined") {
-    throw new Error(
-      "VideoLoader requires a browser document."
-    );
+function safely(callback) {
+  try {
+    callback();
+  } catch {
+    // Cleanup operations must not interrupt one another.
   }
-
-  if (typeof document.createElement !== "function") {
-    throw new Error(
-      "The current document cannot create video elements."
-    );
-  }
-
-  return document;
 }
 
 export class VideoLoader {
@@ -170,7 +171,12 @@ export class VideoLoader {
     }
 
     this.#document =
-      options.document ?? getVideoConstructor();
+      options.document ??
+      (
+        typeof document !== "undefined"
+          ? document
+          : null
+      );
 
     if (
       !this.#document ||
@@ -193,6 +199,16 @@ export class VideoLoader {
   #createVideo(options) {
     const video = this.#document.createElement("video");
 
+    if (
+      !video ||
+      typeof video.addEventListener !== "function" ||
+      typeof video.removeEventListener !== "function"
+    ) {
+      throw new TypeError(
+        "The document did not create a valid video element."
+      );
+    }
+
     video.preload = options.preload;
     video.volume = options.volume;
     video.muted = options.muted;
@@ -206,7 +222,7 @@ export class VideoLoader {
     }
 
     if (options.poster) {
-      video.poster = options.poster;
+      video.poster = String(options.poster);
     }
 
     if (options.className) {
@@ -217,32 +233,22 @@ export class VideoLoader {
       video.id = String(options.id);
     }
 
-    if (options.attributes) {
+    for (const [name, value] of Object.entries(options.attributes)) {
       if (
-        !isObject(options.attributes) ||
-        Array.isArray(options.attributes)
+        !/^[a-zA-Z_:][a-zA-Z0-9_.:-]*$/.test(name) ||
+        /^on/i.test(name) ||
+        ["src", "srcset"].includes(name.toLowerCase())
       ) {
         throw new TypeError(
-          "attributes must be an object."
+          `Invalid or restricted video attribute: ${name}`
         );
       }
 
-      for (const [name, value] of Object.entries(options.attributes)) {
-        if (
-          typeof name !== "string" ||
-          !/^[a-zA-Z_:][a-zA-Z0-9_.:-]*$/.test(name)
-        ) {
-          throw new TypeError(
-            `Invalid video attribute name: ${name}`
-          );
-        }
-
-        if (value === null || value === undefined) {
-          continue;
-        }
-
-        video.setAttribute(name, String(value));
+      if (value === null || value === undefined) {
+        continue;
       }
+
+      video.setAttribute(name, String(value));
     }
 
     return video;
@@ -253,39 +259,21 @@ export class VideoLoader {
       return false;
     }
 
-    try {
-      video.pause();
-    } catch {
-      // Continue releasing the remaining resources.
-    }
+    safely(() => video.pause());
 
-    try {
-      video.removeAttribute("src");
-    } catch {
-      // Continue cleanup.
-    }
+    safely(() => video.removeAttribute("src"));
 
-    try {
-      video.removeAttribute("srcset");
-    } catch {
-      // Continue cleanup.
-    }
+    safely(() => video.removeAttribute("srcset"));
 
-    try {
+    safely(() => {
       const sources = video.querySelectorAll("source");
 
       for (const source of sources) {
         source.removeAttribute("src");
       }
-    } catch {
-      // The video may not support querySelectorAll.
-    }
+    });
 
-    try {
-      video.load();
-    } catch {
-      // Resource release is best-effort.
-    }
+    safely(() => video.load());
 
     return true;
   }
@@ -308,13 +296,11 @@ export class VideoLoader {
       return Promise.reject(error);
     }
 
-    if (options.deferSrc) {
-      return Promise.resolve(video);
-    }
-
     return new Promise((resolve, reject) => {
       let settled = false;
       let timeoutId = null;
+
+      const operationKey = Symbol("video-operation");
 
       const operation = {
         video,
@@ -322,14 +308,24 @@ export class VideoLoader {
       };
 
       const cleanupListeners = () => {
-        video.removeEventListener("loadeddata", onLoaded);
-        video.removeEventListener("error", onError);
-        video.removeEventListener("abort", onMediaAbort);
+        safely(() => {
+          video.removeEventListener("loadeddata", onLoaded);
+        });
 
-        options.signal?.removeEventListener(
-          "abort",
-          onSignalAbort
-        );
+        safely(() => {
+          video.removeEventListener("error", onError);
+        });
+
+        safely(() => {
+          video.removeEventListener("abort", onMediaAbort);
+        });
+
+        safely(() => {
+          options.signal?.removeEventListener(
+            "abort",
+            onSignalAbort
+          );
+        });
 
         if (timeoutId !== null) {
           clearTimeout(timeoutId);
@@ -346,9 +342,7 @@ export class VideoLoader {
 
         cleanupListeners();
 
-        if (this.#active.get(operationKey) === operation) {
-          this.#active.delete(operationKey);
-        }
+        this.#active.delete(operationKey);
 
         if (release) {
           this.#releaseElement(video);
@@ -399,8 +393,6 @@ export class VideoLoader {
         );
       };
 
-      const operationKey = Symbol("video-operation");
-
       operation.cancel = () => {
         return finish(
           reject,
@@ -411,29 +403,44 @@ export class VideoLoader {
 
       this.#active.set(operationKey, operation);
 
-      video.addEventListener("loadeddata", onLoaded);
-      video.addEventListener("error", onError);
-      video.addEventListener("abort", onMediaAbort);
-
-      options.signal?.addEventListener(
-        "abort",
-        onSignalAbort,
-        { once: true }
-      );
-
-      if (options.timeout > 0) {
-        timeoutId = setTimeout(() => {
-          finish(
-            reject,
-            createTimeoutError(options.timeout),
-            true
-          );
-        }, options.timeout);
-      }
-
       try {
+        video.addEventListener("loadeddata", onLoaded);
+        video.addEventListener("error", onError);
+        video.addEventListener("abort", onMediaAbort);
+
+        options.signal?.addEventListener(
+          "abort",
+          onSignalAbort,
+          { once: true }
+        );
+
+        if (options.timeout > 0) {
+          timeoutId = setTimeout(() => {
+            finish(
+              reject,
+              createTimeoutError(options.timeout),
+              true
+            );
+          }, options.timeout);
+        }
+
+        if (options.signal?.aborted) {
+          onSignalAbort();
+          return;
+        }
+
+        if (this.#destroyed) {
+          operation.cancel();
+          return;
+        }
+
         video.src = normalizedSource;
         video.load();
+
+        // Handle cached or synchronously available media.
+        if (video.readyState >= 2) {
+          onLoaded();
+        }
       } catch (error) {
         finish(reject, error, true);
       }
@@ -445,15 +452,20 @@ export class VideoLoader {
       return false;
     }
 
+    let wasActive = false;
+
     for (const [key, operation] of this.#active) {
       if (operation.video === video) {
+        wasActive = true;
         operation.cancel();
         this.#active.delete(key);
         break;
       }
     }
 
-    return this.#releaseElement(video);
+    this.#releaseElement(video);
+
+    return true || wasActive;
   }
 
   cancelAll() {
@@ -503,4 +515,3 @@ export function createVideoLoader(options = {}) {
 }
 
 export default createVideoLoader;
-
