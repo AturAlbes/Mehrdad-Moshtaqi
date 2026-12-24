@@ -1,599 +1,274 @@
-
 /*
  * Mehrdad Moshtaqi Website
  * State Manager
- * Version: 1.1.0
+ * Version: 1.0.0
  *
- * Manages the central application state.
+ * Provides centralized, ownership-aware state management for the application.
  *
  * Features:
- * - Encapsulated centralized state management.
- * - Immutable state snapshots.
- * - Safe nested state path access.
- * - State updates, patches and replacement.
- * - Change subscriptions.
- * - Nested synchronous batches with savepoint rollback.
- * - Optional EventBus integration.
- * - Reset and lifecycle cleanup.
- * - Prototype-pollution protection.
+ * - Centralized application state storage.
+ * - Domain-based state structure (environment, language, navigation, media, user).
+ * - Ownership enforcement for writable state domains.
+ * - Path-based state access (dot notation).
+ * - Change subscription with path filtering.
+ * - Read-only snapshots of state.
+ * - Integration with Event Bus for change notifications.
+ * - Safe state cloning to prevent external mutation.
+ * - Reset support for restoring initial state.
+ * - Validation of state paths and owners.
  */
 
-const FORBIDDEN_KEYS = new Set([
-  "__proto__",
-  "prototype",
-  "constructor"
-]);
+import { publish } from "./event-bus.js";
 
-const isPlainObject = (value) => {
+const STATE_CHANGE_EVENT = "core:state:change";
+
+const STATE_OWNERS = {
+  "environment.season": "environment-engine",
+  "environment.theme": "environment-engine",
+  "environment.lastUpdate": "environment-engine",
+  "language.current": "language-service",
+  "language.direction": "language-service",
+  "navigation.currentPage": "navigation",
+  "navigation.previousPage": "navigation",
+  "media.activeSlot": "media-engine",
+  "media.lastUpdate": "media-engine",
+  "user.preferences": "user-preferences",
+};
+
+const INITIAL_STATE = {
+  environment: {
+    season: null,
+    theme: null,
+    lastUpdate: 0,
+  },
+  language: {
+    current: "fa",
+    direction: "rtl",
+  },
+  navigation: {
+    currentPage: "home",
+    previousPage: null,
+  },
+  media: {
+    activeSlot: null,
+    lastUpdate: 0,
+  },
+  user: {
+    preferences: {},
+  },
+};
+
+let state = deepClone(INITIAL_STATE);
+const watchers = new Map();
+let watcherCounter = { value: 0 };
+
+function deepClone(value) {
   if (value === null || typeof value !== "object") {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value.map(deepClone);
+  }
+  const result = {};
+  for (const key of Object.keys(value)) {
+    result[key] = deepClone(value[key]);
+  }
+  return result;
+}
+
+function isValidPath(path) {
+  return typeof path === "string" && path.length > 0;
+}
+
+function pathToParts(path) {
+  return path.split(".").filter((part) => part.length > 0);
+}
+
+function getValueAtPath(source, parts) {
+  let current = source;
+  for (const part of parts) {
+    if (current === null || typeof current !== "object" || !(part in current)) {
+      return undefined;
+    }
+    current = current[part];
+  }
+  return current;
+}
+
+function setValueAtPath(target, parts, value) {
+  let current = target;
+  for (let i = 0; i < parts.length - 1; i += 1) {
+    const part = parts[i];
+    if (current[part] === null || typeof current[part] !== "object") {
+      current[part] = {};
+    }
+    current = current[part];
+  }
+  current[parts[parts.length - 1]] = value;
+}
+
+function getOwnerForPath(path) {
+  return STATE_OWNERS[path] || null;
+}
+
+function isOwnerAuthorized(path, owner) {
+  const requiredOwner = getOwnerForPath(path);
+  if (!requiredOwner) {
+    return false;
+  }
+  return requiredOwner === owner;
+}
+
+function notifyWatchers(path, newValue, previousValue) {
+  const snapshot = Array.from(watchers.values());
+  for (const watcher of snapshot) {
+    if (!watcher.active) {
+      continue;
+    }
+    const matches =
+      watcher.path === path ||
+      path.startsWith(`${watcher.path}.`) ||
+      watcher.path.startsWith(`${path}.`);
+    if (!matches) {
+      continue;
+    }
+    try {
+      watcher.callback({
+        path,
+        value: deepClone(newValue),
+        previousValue: deepClone(previousValue),
+      });
+    } catch (error) {
+      if (typeof console !== "undefined" && console.error) {
+        console.error(
+          `[StateManager] Error in watcher for "${watcher.path}" (${watcher.id}):`,
+          error
+        );
+      }
+    }
+  }
+}
+
+export function getState(path) {
+  if (!isValidPath(path)) {
+    return undefined;
+  }
+  const parts = pathToParts(path);
+  return deepClone(getValueAtPath(state, parts));
+}
+
+export function getSnapshot() {
+  return deepClone(state);
+}
+
+export function setState(path, value, owner) {
+  if (!isValidPath(path)) {
+    if (typeof console !== "undefined" && console.warn) {
+      console.warn("[StateManager] setState called with invalid path:", path);
+    }
     return false;
   }
 
-  const prototype = Object.getPrototypeOf(value);
-  return prototype === Object.prototype || prototype === null;
-};
-
-const assertSafeKey = (key) => {
-  if (FORBIDDEN_KEYS.has(key)) {
-    throw new TypeError(`Unsafe state key: "${key}".`);
-  }
-};
-
-const cloneValue = (value, seen = new WeakMap()) => {
-  if (value === null || typeof value !== "object") {
-    if (typeof value === "function" || typeof value === "symbol" || typeof value === "bigint") {
-      throw new TypeError("State values cannot contain functions, symbols or bigints.");
+  if (!isOwnerAuthorized(path, owner)) {
+    if (typeof console !== "undefined" && console.warn) {
+      console.warn(
+        `[StateManager] Unauthorized write attempt to "${path}" by owner "${owner}".`
+      );
     }
-
-    return value;
+    return false;
   }
 
-  if (!Array.isArray(value) && !isPlainObject(value)) {
-    throw new TypeError("Application state only supports plain objects and arrays.");
-  }
+  const parts = pathToParts(path);
+  const previousValue = deepClone(getValueAtPath(state, parts));
+  setValueAtPath(state, parts, deepClone(value));
 
-  if (seen.has(value)) {
-    return seen.get(value);
-  }
+  notifyWatchers(path, value, previousValue);
 
-  const clone = Array.isArray(value)
-    ? []
-    : Object.create(Object.getPrototypeOf(value));
-
-  seen.set(value, clone);
-
-  for (const key of Object.keys(value)) {
-    assertSafeKey(key);
-
-    const descriptor = Object.getOwnPropertyDescriptor(value, key);
-
-    if (!descriptor || !Object.prototype.hasOwnProperty.call(descriptor, "value")) {
-      throw new TypeError("Accessor properties are not allowed in application state.");
-    }
-
-    Object.defineProperty(clone, key, {
-      value: cloneValue(descriptor.value, seen),
-      enumerable: true,
-      configurable: true,
-      writable: true
-    });
-  }
-
-  return clone;
-};
-
-const deepFreeze = (value, seen = new WeakSet()) => {
-  if (
-    value === null ||
-    typeof value !== "object" ||
-    seen.has(value)
-  ) {
-    return value;
-  }
-
-  seen.add(value);
-
-  for (const key of Object.keys(value)) {
-    deepFreeze(value[key], seen);
-  }
-
-  return Object.freeze(value);
-};
-
-const normalizePath = (path) => {
-  let segments;
-
-  if (Array.isArray(path)) {
-    if (path.length === 0) {
-      throw new TypeError("State path cannot be empty.");
-    }
-
-    segments = path.map((item) => {
-      if (typeof item === "number") {
-        if (!Number.isSafeInteger(item) || item < 0) {
-          throw new TypeError("Numeric state path segments must be non-negative safe integers.");
-        }
-
-        return String(item);
-      }
-
-      if (typeof item !== "string" || item.trim() === "") {
-        throw new TypeError("State path segments must be non-empty strings or non-negative integers.");
-      }
-
-      return item.trim();
-    });
-  } else {
-    if (typeof path !== "string" || path.trim() === "") {
-      throw new TypeError("State path must be a non-empty string or array.");
-    }
-
-    segments = path.trim().split(".");
-
-    if (segments.some((segment) => segment.trim() === "")) {
-      throw new TypeError("State path cannot contain empty segments.");
-    }
-
-    segments = segments.map((segment) => segment.trim());
-  }
-
-  for (const segment of segments) {
-    assertSafeKey(segment);
-  }
-
-  return segments;
-};
-
-const getAtPath = (state, path) => {
-  let current = state;
-
-  for (const segment of path) {
-    if (
-      current === null ||
-      typeof current !== "object" ||
-      !Object.prototype.hasOwnProperty.call(current, segment)
-    ) {
-      return undefined;
-    }
-
-    current = current[segment];
-  }
-
-  return current;
-};
-
-const setAtPath = (state, path, value) => {
-  const root = cloneValue(state);
-  let current = root;
-
-  for (let index = 0; index < path.length - 1; index += 1) {
-    const segment = path[index];
-    const nextSegment = path[index + 1];
-    const existing = current[segment];
-
-    if (existing === null || typeof existing !== "object") {
-      const nextContainer = /^\d+$/.test(nextSegment) ? [] : {};
-
-      Object.defineProperty(current, segment, {
-        value: nextContainer,
-        enumerable: true,
-        configurable: true,
-        writable: true
-      });
-
-      current = nextContainer;
-    } else {
-      current = existing;
-    }
-  }
-
-  const finalKey = path[path.length - 1];
-
-  Object.defineProperty(current, finalKey, {
-    value: cloneValue(value),
-    enumerable: true,
-    configurable: true,
-    writable: true
+  publish(STATE_CHANGE_EVENT, {
+    path,
+    value: deepClone(value),
+    previousValue,
+    owner,
+    timestamp: Date.now(),
   });
 
-  return root;
-};
+  return true;
+}
 
-export class StateManager {
-  #initialState;
-  #state;
-  #eventBus;
-  #onError;
-  #subscribers = new Set();
-  #version = 0;
-  #destroyed = false;
-  #batchFrames = [];
-  #pendingChanges = [];
-
-  constructor(options = {}) {
-    if (
-      options === null ||
-      typeof options !== "object" ||
-      Array.isArray(options)
-    ) {
-      throw new TypeError("StateManager options must be an object.");
+export function subscribe(path, callback) {
+  if (!isValidPath(path)) {
+    if (typeof console !== "undefined" && console.warn) {
+      console.warn("[StateManager] subscribe called with invalid path:", path);
     }
-
-    const initialState = options.initialState ?? {};
-
-    if (!isPlainObject(initialState)) {
-      throw new TypeError("Initial application state must be a plain object.");
-    }
-
-    if (
-      options.eventBus != null &&
-      typeof options.eventBus.emit !== "function"
-    ) {
-      throw new TypeError("eventBus must provide an emit() method.");
-    }
-
-    if (options.onError != null && typeof options.onError !== "function") {
-      throw new TypeError("onError must be a function.");
-    }
-
-    this.#initialState = deepFreeze(cloneValue(initialState));
-    this.#state = cloneValue(initialState);
-    this.#eventBus = options.eventBus ?? null;
-    this.#onError = options.onError ?? null;
+    return null;
   }
 
-  #assertActive() {
-    if (this.#destroyed) {
-      throw new Error("StateManager has been destroyed.");
+  if (typeof callback !== "function") {
+    if (typeof console !== "undefined" && console.warn) {
+      console.warn("[StateManager] subscribe called with invalid callback.");
     }
+    return null;
   }
 
-  #snapshot(value = this.#state) {
-    return deepFreeze(cloneValue(value));
+  watcherCounter.value += 1;
+  const id = `watch_${watcherCounter.value}`;
+  const entry = {
+    id,
+    path,
+    callback,
+    active: true,
+  };
+
+  watchers.set(id, entry);
+
+  return {
+    id: entry.id,
+    path: entry.path,
+    unsubscribe: () => unsubscribe({ id: entry.id }),
+  };
+}
+
+export function unsubscribe(subscription) {
+  if (!subscription || typeof subscription !== "object") {
+    return false;
   }
 
-  #reportError(error, context = {}) {
-    if (!this.#onError) {
-      return;
-    }
+  const { id } = subscription;
 
-    try {
-      const result = this.#onError(error, context);
-
-      if (result && typeof result.then === "function") {
-        Promise.resolve(result).catch(() => {});
-      }
-    } catch {
-      // Error reporting must not interrupt state management.
-    }
+  if (!id) {
+    return false;
   }
 
-  #notify(change) {
-    const snapshot = this.#snapshot();
+  const entry = watchers.get(id);
 
-    for (const subscriber of [...this.#subscribers]) {
-      if (!subscriber.active) {
-        continue;
-      }
-
-      try {
-        const result = subscriber.listener(snapshot, change);
-
-        if (result && typeof result.then === "function") {
-          Promise.resolve(result).catch((error) => {
-            this.#reportError(error, {
-              source: "state-subscriber",
-              change,
-              asynchronous: true
-            });
-          });
-        }
-      } catch (error) {
-        this.#reportError(error, {
-          source: "state-subscriber",
-          change,
-          asynchronous: false
-        });
-      }
-    }
-
-    if (this.#eventBus) {
-      try {
-        this.#eventBus.emit("state:changed", {
-          version: this.#version,
-          change,
-          state: snapshot
-        });
-      } catch (error) {
-        this.#reportError(error, {
-          source: "event-bus",
-          eventName: "state:changed"
-        });
-      }
-    }
+  if (!entry) {
+    return false;
   }
 
-  #commit(nextState, change) {
-    this.#assertActive();
+  entry.active = false;
+  watchers.delete(id);
+  return true;
+}
 
-    const previousState = this.#state;
-    this.#state = nextState;
-    this.#version += 1;
+export function reset() {
+  const previousState = deepClone(state);
+  state = deepClone(INITIAL_STATE);
 
-    const record = Object.freeze({
-      ...change,
-      version: this.#version
+  for (const key of Object.keys(INITIAL_STATE)) {
+    publish(STATE_CHANGE_EVENT, {
+      path: key,
+      value: deepClone(state[key]),
+      previousValue: deepClone(previousState[key]),
+      owner: "state-manager",
+      timestamp: Date.now(),
     });
-
-    if (this.#batchFrames.length > 0) {
-      this.#pendingChanges.push(record);
-      return true;
-    }
-
-    this.#notify(record);
-    return previousState !== nextState;
-  }
-
-  get state() {
-    this.#assertActive();
-    return this.#snapshot();
-  }
-
-  get initialState() {
-    this.#assertActive();
-    return this.#initialState;
-  }
-
-  get version() {
-    return this.#version;
-  }
-
-  get destroyed() {
-    return this.#destroyed;
-  }
-
-  getState() {
-    this.#assertActive();
-    return this.#snapshot();
-  }
-
-  get(path) {
-    this.#assertActive();
-
-    const value = getAtPath(this.#state, normalizePath(path));
-
-    return value === undefined ? undefined : this.#snapshot(value);
-  }
-
-  has(path) {
-    this.#assertActive();
-
-    let current = this.#state;
-
-    for (const segment of normalizePath(path)) {
-      if (
-        current === null ||
-        typeof current !== "object" ||
-        !Object.prototype.hasOwnProperty.call(current, segment)
-      ) {
-        return false;
-      }
-
-      current = current[segment];
-    }
-
-    return true;
-  }
-
-  set(path, value) {
-    this.#assertActive();
-
-    const segments = normalizePath(path);
-
-    return this.#commit(setAtPath(this.#state, segments, value), {
-      type: "set",
-      path: segments.join(".")
-    });
-  }
-
-  update(path, updater) {
-    this.#assertActive();
-
-    if (typeof updater !== "function") {
-      throw new TypeError("State updater must be a function.");
-    }
-
-    const segments = normalizePath(path);
-    const nextValue = updater(this.get(segments));
-
-    if (nextValue && typeof nextValue.then === "function") {
-      Promise.resolve(nextValue).catch(() => {});
-      throw new TypeError("State updater must be synchronous.");
-    }
-
-    return this.set(segments, nextValue);
-  }
-
-  patch(patchObject) {
-    this.#assertActive();
-
-    if (!isPlainObject(patchObject)) {
-      throw new TypeError("State patch must be a plain object.");
-    }
-
-    const nextState = cloneValue(this.#state);
-
-    for (const key of Object.keys(patchObject)) {
-      assertSafeKey(key);
-
-      Object.defineProperty(nextState, key, {
-        value: cloneValue(patchObject[key]),
-        enumerable: true,
-        configurable: true,
-        writable: true
-      });
-    }
-
-    return this.#commit(nextState, {
-      type: "patch",
-      keys: Object.freeze(Object.keys(patchObject))
-    });
-  }
-
-  replace(nextState) {
-    this.#assertActive();
-
-    if (!isPlainObject(nextState)) {
-      throw new TypeError("Replacement state must be a plain object.");
-    }
-
-    return this.#commit(cloneValue(nextState), { type: "replace" });
-  }
-
-  subscribe(listener, options = {}) {
-    this.#assertActive();
-
-    if (typeof listener !== "function") {
-      throw new TypeError("State subscriber must be a function.");
-    }
-
-    if (
-      options === null ||
-      typeof options !== "object" ||
-      Array.isArray(options)
-    ) {
-      throw new TypeError("Subscription options must be an object.");
-    }
-
-    const subscriber = { listener, active: true };
-    this.#subscribers.add(subscriber);
-
-    if (options.immediate === true) {
-      try {
-        const result = listener(this.#snapshot(), {
-          type: "initial",
-          version: this.#version
-        });
-
-        if (result && typeof result.then === "function") {
-          Promise.resolve(result).catch((error) => {
-            this.#reportError(error, {
-              source: "state-subscriber",
-              type: "initial",
-              asynchronous: true
-            });
-          });
-        }
-      } catch (error) {
-        this.#reportError(error, {
-          source: "state-subscriber",
-          type: "initial"
-        });
-      }
-    }
-
-    return () => {
-      if (!subscriber.active) {
-        return false;
-      }
-
-      subscriber.active = false;
-      return this.#subscribers.delete(subscriber);
-    };
-  }
-
-  batch(callback) {
-    this.#assertActive();
-
-    if (typeof callback !== "function") {
-      throw new TypeError("Batch callback must be a function.");
-    }
-
-    const frame = {
-      state: cloneValue(this.#state),
-      version: this.#version,
-      pendingLength: this.#pendingChanges.length
-    };
-
-    this.#batchFrames.push(frame);
-
-    let result;
-
-    try {
-      result = callback(this);
-
-      if (
-        result !== null &&
-        (typeof result === "object" || typeof result === "function") &&
-        typeof result.then === "function"
-      ) {
-        Promise.resolve(result).catch(() => {});
-        throw new TypeError("State batches must be synchronous.");
-      }
-
-      return result;
-    } catch (error) {
-      this.#state = frame.state;
-      this.#version = frame.version;
-      this.#pendingChanges.length = frame.pendingLength;
-      throw error;
-    } finally {
-      this.#batchFrames.pop();
-
-      if (this.#batchFrames.length === 0) {
-        const changes = this.#pendingChanges;
-        this.#pendingChanges = [];
-
-        if (!this.#destroyed && changes.length > 0) {
-          this.#notify({
-            type: "batch",
-            changes: Object.freeze(changes.slice()),
-            version: this.#version
-          });
-        }
-      }
-    }
-  }
-
-  reset() {
-    this.#assertActive();
-
-    return this.#commit(cloneValue(this.#initialState), {
-      type: "reset"
-    });
-  }
-
-  getVersion() {
-    this.#assertActive();
-    return this.#version;
-  }
-
-  getSubscriberCount() {
-    this.#assertActive();
-    return this.#subscribers.size;
-  }
-
-  destroy() {
-    if (this.#destroyed) {
-      return;
-    }
-
-    this.#destroyed = true;
-
-    for (const subscriber of this.#subscribers) {
-      subscriber.active = false;
-    }
-
-    this.#subscribers.clear();
-    this.#pendingChanges = [];
-    this.#batchFrames = [];
-    this.#eventBus = null;
-    this.#onError = null;
   }
 }
 
-export function createStateManager(options = {}) {
-  return new StateManager(options);
+export function getDomainOwners() {
+  return { ...STATE_OWNERS };
 }
 
-export default createStateManager;
+export function getWatcherCount() {
+  return watchers.size;
+}
