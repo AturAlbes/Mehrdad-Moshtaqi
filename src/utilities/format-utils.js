@@ -3,764 +3,276 @@
  * Format Utilities
  * Version: 1.0.0
  *
- * Provides safe and consistent formatting utilities.
+ * Provides pure formatting and transformation utilities for the application.
+ * All functions are stateless and side-effect free.
  *
  * Features:
- * - Number formatting.
- * - Decimal formatting.
+ * - URL query parameter encoding and decoding.
+ * - Path joining without duplicate slashes.
+ * - URL normalization.
+ * - Text truncation with customizable suffix.
+ * - Whitespace normalization preserving Persian half-spaces.
+ * - Text capitalization.
+ * - Empty text detection.
+ * - HTML escaping and stripping for XSS safety.
+ * - Log sanitization for safe debugging output.
+ * - Number formatting for Persian and English.
+ * - Byte size formatting (KB, MB, GB).
  * - Percentage formatting.
- * - Currency formatting.
- * - Date and time formatting.
- * - Relative time formatting.
- * - File size formatting.
- * - Duration formatting.
- * - Text normalization.
- * - Safe string formatting.
+ * - Case conversion (camel, kebab, snake, pascal).
  */
 
-const DEFAULT_LOCALE = "fa-IR";
-
-const DEFAULT_NUMBER_OPTIONS = Object.freeze({
-  maximumFractionDigits: 2,
-});
-
-const getLocale = (locale = DEFAULT_LOCALE) => {
-  if (typeof locale !== "string" || !locale.trim()) {
-    return DEFAULT_LOCALE;
-  }
-
-  return locale.trim();
+const HTML_ESCAPE_MAP = {
+  "&": "&amp;",
+  "<": "&lt;",
+  ">": "&gt;",
+  '"': "&quot;",
+  "'": "&#39;",
 };
 
-const getValidNumber = (value) => {
-  if (
-    typeof value !== "number" ||
-    !Number.isFinite(value)
-  ) {
-    return null;
-  }
+const BYTE_UNITS = ["B", "KB", "MB", "GB", "TB"];
 
-  return value;
-};
+const PERSIAN_HALF_SPACE = "\u200C";
+const ZERO_WIDTH_NON_JOINER = "\u200C";
+const ZERO_WIDTH_JOINER = "\u200D";
+const BYTE_UNIT_BASE = 1024;
 
-const getValidDate = (value) => {
-  if (value instanceof Date) {
-    return Number.isNaN(value.getTime())
-      ? null
-      : value;
-  }
-
-  if (
-    typeof value === "number" &&
-    Number.isFinite(value)
-  ) {
-    const date = new Date(value);
-
-    return Number.isNaN(date.getTime())
-      ? null
-      : date;
-  }
-
-  if (typeof value === "string" && value.trim()) {
-    const date = new Date(value);
-
-    return Number.isNaN(date.getTime())
-      ? null
-      : date;
-  }
-
-  return null;
-};
-
-const createNumberFormatter = (
-  locale = DEFAULT_LOCALE,
-  options = {}
-) => {
-  try {
-    return new Intl.NumberFormat(
-      getLocale(locale),
-      {
-        ...DEFAULT_NUMBER_OPTIONS,
-        ...options,
-      }
-    );
-  } catch {
-    return new Intl.NumberFormat(
-      DEFAULT_LOCALE,
-      DEFAULT_NUMBER_OPTIONS
-    );
-  }
-};
-
-export const formatNumber = (
-  value,
-  options = {},
-  locale = DEFAULT_LOCALE
-) => {
-  const number = getValidNumber(value);
-
-  if (number === null) {
+export function encodeQueryParams(params) {
+  if (!params || typeof params !== "object") {
     return "";
   }
-
-  return createNumberFormatter(
-    locale,
-    options
-  ).format(number);
-};
-
-export const formatInteger = (
-  value,
-  locale = DEFAULT_LOCALE
-) => {
-  const number = getValidNumber(value);
-
-  if (number === null) {
-    return "";
-  }
-
-  return createNumberFormatter(
-    locale,
-    {
-      maximumFractionDigits: 0,
+  const parts = [];
+  for (const key of Object.keys(params)) {
+    const value = params[key];
+    if (value === null || value === undefined) {
+      continue;
     }
-  ).format(Math.round(number));
-};
-
-export const formatDecimal = (
-  value,
-  maximumFractionDigits = 2,
-  locale = DEFAULT_LOCALE
-) => {
-  const number = getValidNumber(value);
-
-  if (
-    number === null ||
-    !Number.isInteger(maximumFractionDigits) ||
-    maximumFractionDigits < 0 ||
-    maximumFractionDigits > 20
-  ) {
-    return "";
+    parts.push(`${encodeURIComponent(key)}=${encodeURIComponent(String(value))}`);
   }
+  return parts.join("&");
+}
 
-  return createNumberFormatter(
-    locale,
-    {
-      minimumFractionDigits: 0,
-      maximumFractionDigits,
+export function decodeQueryParams(queryString) {
+  if (typeof queryString !== "string" || queryString.length === 0) {
+    return {};
+  }
+  const cleaned = queryString.startsWith("?") ? queryString.slice(1) : queryString;
+  if (cleaned.length === 0) {
+    return {};
+  }
+  const result = {};
+  const pairs = cleaned.split("&");
+  for (const pair of pairs) {
+    if (pair.length === 0) {
+      continue;
     }
-  ).format(number);
-};
-
-export const formatPercentage = (
-  value,
-  maximumFractionDigits = 0,
-  locale = DEFAULT_LOCALE
-) => {
-  const number = getValidNumber(value);
-
-  if (
-    number === null ||
-    !Number.isInteger(maximumFractionDigits) ||
-    maximumFractionDigits < 0 ||
-    maximumFractionDigits > 20
-  ) {
-    return "";
-  }
-
-  return createNumberFormatter(
-    locale,
-    {
-      style: "percent",
-      maximumFractionDigits,
+    const [rawKey, rawValue] = pair.split("=");
+    if (!rawKey) {
+      continue;
     }
-  ).format(number);
-};
-
-export const formatCurrency = (
-  value,
-  currency = "IRR",
-  locale = DEFAULT_LOCALE,
-  options = {}
-) => {
-  const number = getValidNumber(value);
-
-  if (
-    number === null ||
-    typeof currency !== "string" ||
-    !/^[A-Z]{3}$/.test(currency)
-  ) {
-    return "";
+    const key = decodeURIComponent(rawKey);
+    const value = rawValue === undefined ? "" : decodeURIComponent(rawValue);
+    result[key] = value;
   }
-
-  try {
-    return new Intl.NumberFormat(
-      getLocale(locale),
-      {
-        style: "currency",
-        currency,
-        ...options,
-      }
-    ).format(number);
-  } catch {
-    return "";
-  }
-};
-
-export const formatDate = (
-  value,
-  options = {},
-  locale = DEFAULT_LOCALE
-) => {
-  const date = getValidDate(value);
-
-  if (!date) {
-    return "";
-  }
-
-  try {
-    return new Intl.DateTimeFormat(
-      getLocale(locale),
-      options
-    ).format(date);
-  } catch {
-    return "";
-  }
-};
-
-export const formatTime = (
-  value,
-  options = {},
-  locale = DEFAULT_LOCALE
-) => {
-  const date = getValidDate(value);
-
-  if (!date) {
-    return "";
-  }
-
-  try {
-    return new Intl.DateTimeFormat(
-      getLocale(locale),
-      {
-        hour: "2-digit",
-        minute: "2-digit",
-        ...options,
-      }
-    ).format(date);
-  } catch {
-    return "";
-  }
-};
-
-export const formatDateTime = (
-  value,
-  options = {},
-  locale = DEFAULT_LOCALE
-) => {
-  const date = getValidDate(value);
-
-  if (!date) {
-    return "";
-  }
-
-  try {
-    return new Intl.DateTimeFormat(
-      getLocale(locale),
-      {
-        year: "numeric",
-        month: "long",
-        day: "numeric",
-        hour: "2-digit",
-        minute: "2-digit",
-        ...options,
-      }
-    ).format(date);
-  } catch {
-    return "";
-  }
-};
-
-export const formatRelativeTime = (
-  value,
-  baseDate = new Date(),
-  locale = DEFAULT_LOCALE,
-  options = {}
-) => {
-  const date = getValidDate(value);
-  const base = getValidDate(baseDate);
-
-  if (!date || !base) {
-    return "";
-  }
-
-  const differenceInSeconds = Math.round(
-    (date.getTime() - base.getTime()) / 1000
-  );
-
-  const units = [
-    ["year", 31536000],
-    ["month", 2592000],
-    ["week", 604800],
-    ["day", 86400],
-    ["hour", 3600],
-    ["minute", 60],
-    ["second", 1],
-  ];
-
-  let selectedUnit = "second";
-  let selectedValue = differenceInSeconds;
-
-  for (const [unit, seconds] of units) {
-    if (Math.abs(differenceInSeconds) >= seconds) {
-      selectedUnit = unit;
-      selectedValue = Math.round(
-        differenceInSeconds / seconds
-      );
-      break;
-    }
-  }
-
-  try {
-    return new Intl.RelativeTimeFormat(
-      getLocale(locale),
-      {
-        numeric: "auto",
-        ...options,
-      }
-    ).format(selectedValue, selectedUnit);
-  } catch {
-    return "";
-  }
-};
-
-export const formatFileSize = (
-  bytes,
-  maximumFractionDigits = 2,
-  locale = DEFAULT_LOCALE
-) => {
-  const value = getValidNumber(bytes);
-
-  if (
-    value === null ||
-    value < 0 ||
-    !Number.isInteger(maximumFractionDigits) ||
-    maximumFractionDigits < 0 ||
-    maximumFractionDigits > 10
-  ) {
-    return "";
-  }
-
-  if (value === 0) {
-    return `0 B`;
-  }
-
-  const units = [
-    "B",
-    "KB",
-    "MB",
-    "GB",
-    "TB",
-    "PB",
-  ];
-
-  const exponent = Math.min(
-    Math.floor(Math.log(value) / Math.log(1024)),
-    units.length - 1
-  );
-
-  const formattedValue =
-    value / Math.pow(1024, exponent);
-
-  return `${formatDecimal(
-    formattedValue,
-    maximumFractionDigits,
-    locale
-  )} ${units[exponent]}`;
-};
-
-export const formatDuration = (
-  seconds,
-  options = {}
-) => {
-  const value = getValidNumber(seconds);
-
-  if (value === null || value < 0) {
-    return "";
-  }
-
-  const {
-    showHours = true,
-    padMinutes = true,
-    padSeconds = true,
-  } = options;
-
-  const totalSeconds = Math.floor(value);
-
-  const hours = Math.floor(totalSeconds / 3600);
-  const minutes = Math.floor(
-    (totalSeconds % 3600) / 60
-  );
-  const remainingSeconds = totalSeconds % 60;
-
-  const formattedHours = String(hours);
-  const formattedMinutes = padMinutes
-    ? String(minutes).padStart(2, "0")
-    : String(minutes);
-
-  const formattedSeconds = padSeconds
-    ? String(remainingSeconds).padStart(2, "0")
-    : String(remainingSeconds);
-
-  if (showHours && hours > 0) {
-    return [
-      formattedHours,
-      formattedMinutes,
-      formattedSeconds,
-    ].join(":");
-  }
-
-  return [
-    formattedMinutes,
-    formattedSeconds,
-  ].join(":");
-};
-
-export const normalizeWhitespace = (value) => {
-  if (typeof value !== "string") {
-    return "";
-  }
-
-  return value
-    .replace(/\s+/g, " ")
-    .trim();
-};
-
-export const normalizeText = (
-  value,
-  options = {}
-) => {
-  if (typeof value !== "string") {
-    return "";
-  }
-
-  const {
-    trim = true,
-    collapseWhitespace = true,
-    normalizeUnicode = true,
-  } = options;
-
-  let result = value;
-
-  if (normalizeUnicode) {
-    result = result.normalize("NFC");
-  }
-
-  if (collapseWhitespace) {
-    result = result.replace(/\s+/g, " ");
-  }
-
-  if (trim) {
-    result = result.trim();
-  }
-
   return result;
-};
+}
 
-export const truncateText = (
-  value,
-  maxLength,
-  suffix = "…"
-) => {
-  if (
-    typeof value !== "string" ||
-    !Number.isInteger(maxLength) ||
-    maxLength < 0 ||
-    typeof suffix !== "string"
-  ) {
+export function joinPaths(...parts) {
+  const validParts = parts.filter((part) => typeof part === "string" && part.length > 0);
+  if (validParts.length === 0) {
     return "";
   }
+  const joined = validParts
+    .map((part, index) => {
+      if (index === 0) {
+        return part.replace(/\/+$/, "");
+      }
+      return part.replace(/^\/+/, "").replace(/\/+$/, "");
+    })
+    .filter((part) => part.length > 0)
+    .join("/");
+  return joined;
+}
 
-  if (value.length <= maxLength) {
+export function normalizeUrl(url) {
+  if (typeof url !== "string" || url.length === 0) {
+    return "";
+  }
+  const trimmed = url.trim();
+  const withoutDuplicateSlashes = trimmed.replace(/([^:]\/)\/+/g, "$1");
+  return withoutDuplicateSlashes;
+}
+
+export function truncate(text, maxLength, suffix) {
+  if (typeof text !== "string") {
+    return "";
+  }
+  if (typeof maxLength !== "number" || maxLength <= 0) {
+    return "";
+  }
+  const finalSuffix = typeof suffix === "string" ? suffix : "...";
+  if (text.length <= maxLength) {
+    return text;
+  }
+  const cutLength = Math.max(0, maxLength - finalSuffix.length);
+  return text.slice(0, cutLength) + finalSuffix;
+}
+
+export function normalizeWhitespace(text) {
+  if (typeof text !== "string") {
+    return "";
+  }
+  let result = text.replace(/[\t\n\r]+/g, " ");
+  result = result.replace(/ {2,}/g, " ");
+  result = result.trim();
+  return result;
+}
+
+export function capitalize(text) {
+  if (typeof text !== "string" || text.length === 0) {
+    return "";
+  }
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+export function isEmpty(text) {
+  if (typeof text !== "string") {
+    return true;
+  }
+  return text.trim().length === 0;
+}
+
+export function escapeHtml(text) {
+  if (typeof text !== "string") {
+    return "";
+  }
+  return text.replace(/[&<>"']/g, (char) => HTML_ESCAPE_MAP[char] || char);
+}
+
+export function stripHtml(html) {
+  if (typeof html !== "string") {
+    return "";
+  }
+  return html.replace(/<[^>]*>/g, "");
+}
+
+export function sanitizeForLog(value) {
+  if (value === null || value === undefined) {
     return value;
   }
-
-  if (maxLength <= suffix.length) {
-    return suffix.slice(0, maxLength);
+  if (typeof value === "string") {
+    return escapeHtml(value);
   }
-
-  return (
-    value.slice(0, maxLength - suffix.length) +
-    suffix
-  );
-};
-
-export const capitalizeFirst = (value) => {
-  if (typeof value !== "string" || !value) {
-    return "";
+  if (typeof value === "number" || typeof value === "boolean") {
+    return value;
   }
-
-  return value.charAt(0).toUpperCase() +
-    value.slice(1);
-};
-
-export const toTitleCase = (value, locale = DEFAULT_LOCALE) => {
-  if (typeof value !== "string") {
-    return "";
+  if (value instanceof Error) {
+    return {
+      name: value.name,
+      message: escapeHtml(value.message),
+    };
   }
-
-  const normalized = normalizeWhitespace(value);
-
-  if (!normalized) {
-    return "";
+  if (Array.isArray(value)) {
+    return value.map(sanitizeForLog);
   }
-
-  return normalized.replace(
-    /(^|[\s-])(\p{L})/gu,
-    (match, separator, letter) =>
-      separator + letter.toLocaleUpperCase(
-        getLocale(locale)
-      )
-  );
-};
-
-export const escapeHtml = (value) => {
-  if (typeof value !== "string") {
-    return "";
-  }
-
-  const replacements = {
-    "&": "&amp;",
-    "<": "&lt;",
-    ">": "&gt;",
-    '"': "&quot;",
-    "'": "&#39;",
-  };
-
-  return value.replace(
-    /[&<>"']/g,
-    (character) => replacements[character]
-  );
-};
-
-export const formatPhoneNumber = (
-  value,
-  options = {}
-) => {
-  if (typeof value !== "string") {
-    return "";
-  }
-
-  const {
-    countryCode = "",
-    separator = " ",
-  } = options;
-
-  const digits = value.replace(/\D/g, "");
-
-  if (!digits) {
-    return "";
-  }
-
-  if (
-    countryCode &&
-    typeof countryCode === "string"
-  ) {
-    const normalizedCode = countryCode.replace(
-      /\D/g,
-      ""
-    );
-
-    if (
-      normalizedCode &&
-      !digits.startsWith(normalizedCode)
-    ) {
-      return `+${normalizedCode}${separator}${digits}`;
+  if (typeof value === "object") {
+    const result = {};
+    for (const key of Object.keys(value)) {
+      result[key] = sanitizeForLog(value[key]);
     }
+    return result;
   }
+  return String(value);
+}
 
-  return digits;
-};
-
-export const formatList = (
-  values,
-  locale = DEFAULT_LOCALE,
-  options = {}
-) => {
-  if (!Array.isArray(values)) {
+export function formatNumber(number, language) {
+  if (typeof number !== "number" || !Number.isFinite(number)) {
     return "";
   }
-
   try {
-    return new Intl.ListFormat(
-      getLocale(locale),
-      {
-        style: "long",
-        type: "conjunction",
-        ...options,
-      }
-    ).format(values);
-  } catch {
+    const locale = language === "fa" ? "fa-IR" : "en";
+    return new Intl.NumberFormat(locale).format(number);
+  } catch (error) {
+    return String(number);
+  }
+}
+
+export function formatBytes(bytes) {
+  if (typeof bytes !== "number" || !Number.isFinite(bytes) || bytes < 0) {
     return "";
   }
-};
+  if (bytes === 0) {
+    return "0 B";
+  }
+  let unitIndex = 0;
+  let value = bytes;
+  while (value >= BYTE_UNIT_BASE && unitIndex < BYTE_UNITS.length - 1) {
+    value /= BYTE_UNIT_BASE;
+    unitIndex += 1;
+  }
+  const rounded = unitIndex === 0 ? Math.round(value) : Math.round(value * 100) / 100;
+  return `${rounded} ${BYTE_UNITS[unitIndex]}`;
+}
 
-export const formatCompactNumber = (
-  value,
-  maximumFractionDigits = 1,
-  locale = DEFAULT_LOCALE
-) => {
-  const number = getValidNumber(value);
-
-  if (
-    number === null ||
-    !Number.isInteger(maximumFractionDigits) ||
-    maximumFractionDigits < 0 ||
-    maximumFractionDigits > 20
-  ) {
+export function formatPercentage(value, decimals) {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
     return "";
   }
+  const places = typeof decimals === "number" && decimals >= 0 ? decimals : 0;
+  return `${value.toFixed(places)}%`;
+}
 
-  return createNumberFormatter(
-    locale,
-    {
-      notation: "compact",
-      maximumFractionDigits,
-    }
-  ).format(number);
-};
-
-export const formatOrdinal = (
-  value,
-  locale = DEFAULT_LOCALE
-) => {
-  const number = getValidNumber(value);
-
-  if (number === null) {
-    return "";
-  }
-
-  try {
-    return new Intl.NumberFormat(
-      getLocale(locale),
-      {
-        style: "ordinal",
-      }
-    ).format(number);
-  } catch {
-    return formatInteger(number, locale);
-  }
-};
-
-export const formatBoolean = (
-  value,
-  locale = DEFAULT_LOCALE
-) => {
-  if (typeof value !== "boolean") {
-    return "";
-  }
-
-  const normalizedLocale = getLocale(locale);
-
-  const translations = {
-    "fa": {
-      true: "بله",
-      false: "خیر",
-    },
-    "fa-IR": {
-      true: "بله",
-      false: "خیر",
-    },
-    "en": {
-      true: "Yes",
-      false: "No",
-    },
-    "en-US": {
-      true: "Yes",
-      false: "No",
-    },
-  };
-
-  const translation =
-    translations[normalizedLocale] ||
-    translations[
-      normalizedLocale.split("-")[0]
-    ];
-
-  if (!translation) {
-    return value ? "Yes" : "No";
-  }
-
-  return value
-    ? translation.true
-    : translation.false;
-};
-
-export const formatInitials = (
-  value,
-  maximumCharacters = 2
-) => {
-  if (
-    typeof value !== "string" ||
-    !Number.isInteger(maximumCharacters) ||
-    maximumCharacters < 1
-  ) {
-    return "";
-  }
-
-  const words = normalizeWhitespace(value)
-    .split(" ")
-    .filter(Boolean);
-
-  return words
-    .slice(0, maximumCharacters)
-    .map((word) => Array.from(word)[0] || "")
-    .join("")
-    .toLocaleUpperCase();
-};
-
-export const formatSlug = (value) => {
-  if (typeof value !== "string") {
-    return "";
-  }
-
-  return value
-    .normalize("NFKC")
+function splitWords(text) {
+  return text
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .replace(/[_\-\s]+/g, " ")
     .trim()
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, "-")
-    .replace(/^-+|-+$/g, "");
-};
+    .split(" ")
+    .filter((word) => word.length > 0);
+}
 
-export const formatBytes = formatFileSize;
+export function toCamelCase(text) {
+  if (typeof text !== "string" || text.length === 0) {
+    return "";
+  }
+  const words = splitWords(text);
+  if (words.length === 0) {
+    return "";
+  }
+  return words
+    .map((word, index) => {
+      const lower = word.toLowerCase();
+      if (index === 0) {
+        return lower;
+      }
+      return capitalize(lower);
+    })
+    .join("");
+}
 
-export const formatTimeDuration = formatDuration;
+export function toKebabCase(text) {
+  if (typeof text !== "string" || text.length === 0) {
+    return "";
+  }
+  return splitWords(text)
+    .map((word) => word.toLowerCase())
+    .join("-");
+}
 
-export default Object.freeze({
-  formatNumber,
-  formatInteger,
-  formatDecimal,
-  formatPercentage,
-  formatCurrency,
-  formatDate,
-  formatTime,
-  formatDateTime,
-  formatRelativeTime,
-  formatFileSize,
-  formatDuration,
-  normalizeWhitespace,
-  normalizeText,
-  truncateText,
-  capitalizeFirst,
-  toTitleCase,
-  escapeHtml,
-  formatPhoneNumber,
-  formatList,
-  formatCompactNumber,
-  formatOrdinal,
-  formatBoolean,
-  formatInitials,
-  formatSlug,
-  formatBytes,
-  formatTimeDuration,
-});
+export function toSnakeCase(text) {
+  if (typeof text !== "string" || text.length === 0) {
+    return "";
+  }
+  return splitWords(text)
+    .map((word) => word.toLowerCase())
+    .join("_");
+}
+
+export function toPascalCase(text) {
+  if (typeof text !== "string" || text.length === 0) {
+    return "";
+  }
+  return splitWords(text)
+    .map((word) => capitalize(word.toLowerCase()))
+    .join("");
+}
