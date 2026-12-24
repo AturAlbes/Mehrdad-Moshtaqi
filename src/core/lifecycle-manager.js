@@ -1,323 +1,327 @@
-
 /*
  * Mehrdad Moshtaqi Website
  * Lifecycle Manager
- * Version: 1.1.0
+ * Version: 1.0.0
  *
- * Manages application and component resource lifecycles.
+ * Provides centralized system lifecycle management with tiered initialization,
+ * dependency resolution, and fault isolation.
  *
  * Features:
- * - Centralized cleanup registration.
- * - Named cleanup tasks.
- * - Reverse-order cleanup execution.
- * - Async cleanup support.
- * - Idempotent cleanup execution.
- * - Independent lifecycle scopes.
- * - Parent-child lifecycle management.
- * - Cleanup error isolation.
- * - Lifecycle state tracking.
- * - Shared concurrent disposal operations.
+ * - System registration with tier and dependency declaration.
+ * - Automatic initialization ordering based on tier and dependencies.
+ * - Dependency readiness validation before initialization.
+ * - Fault isolation with tier-aware failure handling.
+ * - System status tracking (registered, initializing, ready, error, destroyed).
+ * - Graceful destruction in reverse order.
+ * - Event Bus integration for lifecycle notifications.
+ * - Error Handler integration for failure reporting.
+ * - Safe re-initialization guard.
+ * - Status inspection helpers.
  */
 
-export class LifecycleManager {
-  #tasks = new Map();
-  #activeDisposals = new Map();
-  #nextId = 0;
-  #destroyed = false;
-  #destroyPromise = null;
-  #disposePromise = null;
-  #disposing = false;
-  #onError;
+import { publish } from "./event-bus.js";
+import { reportError } from "./error-handler.js";
 
-  constructor(options = {}) {
-    if (
-      options === null ||
-      typeof options !== "object" ||
-      Array.isArray(options)
-    ) {
-      throw new TypeError("LifecycleManager options must be an object.");
+const LIFECYCLE_EVENT = "core:lifecycle:change";
+const CRITICAL_TIER = 0;
+
+const STATUS = {
+  REGISTERED: "registered",
+  INITIALIZING: "initializing",
+  READY: "ready",
+  ERROR: "error",
+  DESTROYED: "destroyed",
+};
+
+const systems = new Map();
+let initInProgress = false;
+let initCompleted = false;
+
+function isValidName(name) {
+  return typeof name === "string" && name.length > 0;
+}
+
+function isValidTier(tier) {
+  return typeof tier === "number" && Number.isInteger(tier) && tier >= 0;
+}
+
+function isValidDependencies(deps) {
+  return Array.isArray(deps) && deps.every((dep) => typeof dep === "string");
+}
+
+function isValidSystem(system) {
+  return (
+    system &&
+    typeof system === "object" &&
+    typeof system.initialize === "function"
+  );
+}
+
+function publishChange(name, status, extra) {
+  publish(LIFECYCLE_EVENT, {
+    name,
+    status,
+    timestamp: Date.now(),
+    ...extra,
+  });
+}
+
+function areDependenciesReady(dependencies) {
+  for (const depName of dependencies) {
+    if (!systems.has(depName)) {
+      return { ready: false, reason: `Dependency "${depName}" is not registered.` };
     }
-
-    if (options.onError != null && typeof options.onError !== "function") {
-      throw new TypeError("LifecycleManager onError must be a function.");
-    }
-
-    this.#onError = options.onError ?? null;
-  }
-
-  #assertActive() {
-    if (this.#destroyed) {
-      throw new Error("LifecycleManager has already been destroyed.");
-    }
-
-    if (this.#disposing) {
-      throw new Error("LifecycleManager is currently disposing resources.");
-    }
-  }
-
-  #reportError(error, context) {
-    if (!this.#onError) {
-      return;
-    }
-
-    try {
-      const result = this.#onError(error, context);
-
-      if (result && typeof result.then === "function") {
-        Promise.resolve(result).catch(() => {});
-      }
-    } catch {
-      // Error reporting must not interrupt cleanup.
-    }
-  }
-
-  register(name, cleanup) {
-    this.#assertActive();
-
-    if (typeof name !== "string" || name.trim() === "") {
-      throw new TypeError("Cleanup task name must be a non-empty string.");
-    }
-
-    if (typeof cleanup !== "function") {
-      throw new TypeError("Cleanup task must be a function.");
-    }
-
-    const normalizedName = name.trim();
-
-    if (this.#tasks.has(normalizedName) || this.#activeDisposals.has(normalizedName)) {
-      throw new Error(`Cleanup task "${normalizedName}" is already registered or disposing.`);
-    }
-
-    this.#tasks.set(normalizedName, {
-      id: normalizedName,
-      cleanup,
-      executed: false
-    });
-
-    return normalizedName;
-  }
-
-  add(cleanup) {
-    this.#assertActive();
-
-    if (typeof cleanup !== "function") {
-      throw new TypeError("Cleanup task must be a function.");
-    }
-
-    let id;
-
-    do {
-      this.#nextId += 1;
-      id = `cleanup:${this.#nextId}`;
-    } while (this.#tasks.has(id) || this.#activeDisposals.has(id));
-
-    this.#tasks.set(id, {
-      id,
-      cleanup,
-      executed: false
-    });
-
-    return id;
-  }
-
-  remove(id) {
-    this.#assertActive();
-
-    if (typeof id !== "string") {
-      return false;
-    }
-
-    return this.#tasks.delete(id);
-  }
-
-  dispose(id) {
-    if (typeof id !== "string") {
-      return Promise.resolve(false);
-    }
-
-    if (this.#activeDisposals.has(id)) {
-      return this.#activeDisposals.get(id).publicPromise;
-    }
-
-    if (this.#destroyed || this.#disposing) {
-      return Promise.resolve(false);
-    }
-
-    const task = this.#tasks.get(id);
-
-    if (!task || task.executed) {
-      return Promise.resolve(false);
-    }
-
-    this.#tasks.delete(id);
-    return this.#startTask(task, "dispose").publicPromise;
-  }
-
-  #startTask(task, operation) {
-    if (task.executed) {
+    const dep = systems.get(depName);
+    if (dep.status !== STATUS.READY) {
       return {
-        resultPromise: Promise.resolve({
-          success: false,
-          taskId: task.id,
-          error: null
-        }),
-        publicPromise: Promise.resolve(false)
+        ready: false,
+        reason: `Dependency "${depName}" is not ready (status: ${dep.status}).`,
       };
     }
+  }
+  return { ready: true };
+}
 
-    task.executed = true;
+function sortSystemsByTier() {
+  return Array.from(systems.values()).sort((a, b) => {
+    if (a.tier !== b.tier) {
+      return a.tier - b.tier;
+    }
+    return a.registrationOrder - b.registrationOrder;
+  });
+}
 
-    const resultPromise = Promise.resolve()
-      .then(() => task.cleanup())
-      .then(
-        () => ({
-          success: true,
-          taskId: task.id,
-          error: null
-        }),
-        (error) => {
-          this.#reportError(error, {
-            operation,
-            taskId: task.id
-          });
+function sortSystemsForDestroy() {
+  return Array.from(systems.values()).sort((a, b) => {
+    if (a.tier !== b.tier) {
+      return b.tier - a.tier;
+    }
+    return b.registrationOrder - a.registrationOrder;
+  });
+}
 
-          return {
-            success: false,
-            taskId: task.id,
-            error
-          };
-        }
-      );
+async function initializeSystem(entry) {
+  if (entry.status === STATUS.READY) {
+    return true;
+  }
 
-    const publicPromise = resultPromise.then((result) => result.success);
-    const entry = { resultPromise, publicPromise };
+  const depCheck = areDependenciesReady(entry.dependencies);
+  if (!depCheck.ready) {
+    entry.status = STATUS.ERROR;
+    entry.lastError = depCheck.reason;
+    publishChange(entry.name, STATUS.ERROR, { reason: depCheck.reason });
 
-    this.#activeDisposals.set(task.id, entry);
-
-    resultPromise.finally(() => {
-      if (this.#activeDisposals.get(task.id) === entry) {
-        this.#activeDisposals.delete(task.id);
-      }
+    reportError({
+      level: "system",
+      source: "lifecycle-manager",
+      message: `Cannot initialize "${entry.name}": ${depCheck.reason}`,
+      code: "LIFECYCLE_DEPENDENCY_NOT_READY",
+      details: { name: entry.name, dependencies: entry.dependencies },
     });
 
-    return entry;
+    return false;
   }
 
-  disposeAll() {
-    if (this.#disposePromise) {
-      return this.#disposePromise;
-    }
+  entry.status = STATUS.INITIALIZING;
+  publishChange(entry.name, STATUS.INITIALIZING);
 
-    if (this.#tasks.size === 0 && this.#activeDisposals.size === 0) {
-      return Promise.resolve({
-        disposed: 0,
-        failed: 0,
-        errors: []
-      });
-    }
+  try {
+    await entry.system.initialize();
+    entry.status = STATUS.READY;
+    entry.lastError = null;
+    publishChange(entry.name, STATUS.READY);
+    return true;
+  } catch (error) {
+    entry.status = STATUS.ERROR;
+    entry.lastError = error;
+    publishChange(entry.name, STATUS.ERROR, { error });
 
-    this.#disposing = true;
-    const operation = this.#runDisposal();
-    this.#disposePromise = operation;
+    reportError({
+      level: entry.tier === CRITICAL_TIER ? "critical" : "system",
+      source: "lifecycle-manager",
+      message: `Failed to initialize "${entry.name}"`,
+      code: "LIFECYCLE_INIT_FAILED",
+      details: { name: entry.name, tier: entry.tier },
+      error,
+    });
 
-    operation.then(
-      () => {
-        if (this.#disposePromise === operation) {
-          this.#disposePromise = null;
-        }
-      },
-      () => {
-        if (this.#disposePromise === operation) {
-          this.#disposePromise = null;
-        }
-      }
-    );
-
-    return operation;
-  }
-
-  async #runDisposal() {
-    let disposed = 0;
-    const errors = [];
-
-    const collectResult = (result) => {
-      if (result.success) {
-        disposed += 1;
-      } else if (result.error !== null) {
-        errors.push({
-          taskId: result.taskId,
-          error: result.error
-        });
-      }
-    };
-
-    try {
-      while (this.#activeDisposals.size > 0) {
-        const activeResults = await Promise.all(
-          [...this.#activeDisposals.values()].map((entry) => entry.resultPromise)
-        );
-
-        for (const result of activeResults) {
-          collectResult(result);
-        }
-      }
-
-      while (this.#tasks.size > 0) {
-        const tasks = [...this.#tasks.values()].reverse();
-        this.#tasks.clear();
-
-        for (const task of tasks) {
-          const result = await this.#startTask(task, "disposeAll").resultPromise;
-          collectResult(result);
-        }
-      }
-    } finally {
-      this.#disposing = false;
-    }
-
-    return {
-      disposed,
-      failed: errors.length,
-      errors
-    };
-  }
-
-  createScope(name) {
-    this.#assertActive();
-
-    if (typeof name !== "string" || name.trim() === "") {
-      throw new TypeError("Scope name must be a non-empty string.");
-    }
-
-    const normalizedName = name.trim();
-    const scope = new LifecycleManager({ onError: this.#onError });
-
-    this.register(`scope:${normalizedName}`, () => scope.destroy());
-    return scope;
-  }
-
-  destroy() {
-    if (this.#destroyPromise) {
-      return this.#destroyPromise;
-    }
-
-    this.#destroyed = true;
-    this.#destroyPromise = this.disposeAll();
-
-    return this.#destroyPromise;
-  }
-
-  get destroyed() {
-    return this.#destroyed;
-  }
-
-  get size() {
-    return this.#tasks.size;
-  }
-
-  get taskIds() {
-    return [...this.#tasks.keys()];
+    return false;
   }
 }
 
-export default LifecycleManager;
+async function destroySystem(entry) {
+  if (entry.status === STATUS.DESTROYED) {
+    return true;
+  }
+
+  if (typeof entry.system.destroy !== "function") {
+    entry.status = STATUS.DESTROYED;
+    publishChange(entry.name, STATUS.DESTROYED);
+    return true;
+  }
+
+  try {
+    await entry.system.destroy();
+    entry.status = STATUS.DESTROYED;
+    entry.lastError = null;
+    publishChange(entry.name, STATUS.DESTROYED);
+    return true;
+  } catch (error) {
+    entry.status = STATUS.ERROR;
+    entry.lastError = error;
+    publishChange(entry.name, STATUS.ERROR, { error });
+
+    reportError({
+      level: "system",
+      source: "lifecycle-manager",
+      message: `Failed to destroy "${entry.name}"`,
+      code: "LIFECYCLE_DESTROY_FAILED",
+      details: { name: entry.name },
+      error,
+    });
+
+    return false;
+  }
+}
+
+export function register(name, system, options) {
+  if (!isValidName(name)) {
+    if (typeof console !== "undefined" && console.warn) {
+      console.warn("[LifecycleManager] register called with invalid name:", name);
+    }
+    return false;
+  }
+
+  if (!isValidSystem(system)) {
+    if (typeof console !== "undefined" && console.warn) {
+      console.warn(
+        `[LifecycleManager] register("${name}") called with invalid system object.`
+      );
+    }
+    return false;
+  }
+
+  if (systems.has(name)) {
+    if (typeof console !== "undefined" && console.warn) {
+      console.warn(`[LifecycleManager] System "${name}" is already registered.`);
+    }
+    return false;
+  }
+
+  const opts = options || {};
+  const tier = isValidTier(opts.tier) ? opts.tier : 99;
+  const dependencies = isValidDependencies(opts.dependencies)
+    ? opts.dependencies.slice()
+    : [];
+
+  const entry = {
+    name,
+    system,
+    tier,
+    dependencies,
+    status: STATUS.REGISTERED,
+    lastError: null,
+    registrationOrder: systems.size + 1,
+  };
+
+  systems.set(name, entry);
+  publishChange(name, STATUS.REGISTERED);
+  return true;
+}
+
+export async function init() {
+  if (initInProgress) {
+    if (typeof console !== "undefined" && console.warn) {
+      console.warn("[LifecycleManager] Initialization already in progress.");
+    }
+    return false;
+  }
+
+  if (initCompleted) {
+    if (typeof console !== "undefined" && console.warn) {
+      console.warn("[LifecycleManager] Initialization already completed.");
+    }
+    return true;
+  }
+
+  initInProgress = true;
+
+  const ordered = sortSystemsByTier();
+  let criticalFailure = false;
+
+  for (const entry of ordered) {
+    if (criticalFailure) {
+      break;
+    }
+
+    const success = await initializeSystem(entry);
+
+    if (!success && entry.tier === CRITICAL_TIER) {
+      criticalFailure = true;
+      reportError({
+        level: "critical",
+        source: "lifecycle-manager",
+        message: `Critical system "${entry.name}" failed. Halting initialization.`,
+        code: "LIFECYCLE_CRITICAL_FAILURE",
+        details: { name: entry.name },
+      });
+    }
+  }
+
+  initInProgress = false;
+  initCompleted = !criticalFailure;
+
+  return !criticalFailure;
+}
+
+export async function destroy() {
+  const ordered = sortSystemsForDestroy();
+
+  for (const entry of ordered) {
+    if (entry.status === STATUS.READY || entry.status === STATUS.ERROR) {
+      await destroySystem(entry);
+    }
+  }
+
+  initCompleted = false;
+}
+
+export function getStatus(name) {
+  if (!isValidName(name) || !systems.has(name)) {
+    return null;
+  }
+  return systems.get(name).status;
+}
+
+export function isReady(name) {
+  return getStatus(name) === STATUS.READY;
+}
+
+export function getAllStatuses() {
+  const result = {};
+  for (const [name, entry] of systems.entries()) {
+    result[name] = {
+      status: entry.status,
+      tier: entry.tier,
+      dependencies: entry.dependencies.slice(),
+      lastError: entry.lastError ? String(entry.lastError) : null,
+    };
+  }
+  return result;
+}
+
+export function getRegisteredNames() {
+  return Array.from(systems.keys());
+}
+
+export function isInitializationComplete() {
+  return initCompleted;
+}
+
+export function isInitializationInProgress() {
+  return initInProgress;
+}
+
+export function getStatusConstants() {
+  return { ...STATUS };
+}
