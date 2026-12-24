@@ -1,710 +1,211 @@
 /*
  * Mehrdad Moshtaqi Website
  * Cache Service
- * Version: 1.0.1
+ * Version: 1.0.0
  *
- * Provides centralized in-memory caching.
+ * Provides in-memory cache management with TTL support, statistics tracking,
+ * and a get-or-fetch pattern for data fetching.
  *
  * Features:
- * - Key-based cache storage.
- * - Time-to-live expiration.
- * - Maximum entry limit.
- * - Least Recently Used eviction.
- * - Tag-based invalidation.
- * - Async get-or-set operations.
- * - Concurrent request deduplication.
- * - Cache statistics.
- * - Lazy expiration cleanup.
- * - Lifecycle management.
+ * - In-memory cache storage (fast, page-scoped).
+ * - Optional TTL per entry (no expiration if omitted).
+ * - Get-or-fetch pattern to avoid duplicate requests.
+ * - Automatic expired entry cleanup on read.
+ * - Manual expired entry cleanup.
+ * - Cache statistics (size, hits, misses, hit rate).
+ * - Key existence check, key listing, and size inspection.
+ * - Safe handling of invalid keys and fetch failures.
+ * - Error reporting to Error Handler for non-fatal failures.
  */
 
-const DEFAULT_TTL = 5 * 60 * 1000;
-const DEFAULT_MAX_ENTRIES = 200;
+import { reportError } from "../core/error-handler.js";
 
-const isFiniteNumber = (value) => {
-  return (
-    typeof value === "number" &&
-    Number.isFinite(value)
-  );
+const ERROR_SOURCE = "cache-service";
+
+const cache = new Map();
+const stats = {
+  hits: 0,
+  misses: 0,
 };
 
-const normalizeKey = (key) => {
-  if (
-    typeof key !== "string" ||
-    !key.trim()
-  ) {
+function isValidKey(key) {
+  return typeof key === "string" && key.length > 0;
+}
+
+function isValidTtl(ttl) {
+  return ttl === undefined || ttl === null || (typeof ttl === "number" && Number.isFinite(ttl) && ttl > 0);
+}
+
+function reportCacheError(message, code, details) {
+  reportError({
+    level: "system",
+    source: ERROR_SOURCE,
+    message,
+    code,
+    details,
+  });
+}
+
+function buildEntry(value, ttlSeconds) {
+  const entry = {
+    value,
+    storedAt: Date.now(),
+  };
+  if (typeof ttlSeconds === "number" && ttlSeconds > 0) {
+    entry.expiresAt = Date.now() + ttlSeconds * 1000;
+  }
+  return entry;
+}
+
+function isExpired(entry) {
+  if (!entry || typeof entry !== "object") {
+    return false;
+  }
+  if (typeof entry.expiresAt !== "number") {
+    return false;
+  }
+  return Date.now() > entry.expiresAt;
+}
+
+export function get(key) {
+  if (!isValidKey(key)) {
     return null;
   }
 
-  return key.trim();
-};
-
-const normalizeTags = (tags) => {
-  if (tags === undefined || tags === null) {
-    return [];
+  if (!cache.has(key)) {
+    stats.misses += 1;
+    return null;
   }
 
-  const values = Array.isArray(tags)
-    ? tags
-    : [tags];
+  const entry = cache.get(key);
 
-  const normalized = [];
-
-  for (const tag of values) {
-    if (
-      typeof tag === "string" &&
-      tag.trim()
-    ) {
-      const value = tag.trim();
-
-      if (!normalized.includes(value)) {
-        normalized.push(value);
-      }
-    }
+  if (isExpired(entry)) {
+    cache.delete(key);
+    stats.misses += 1;
+    return null;
   }
 
-  return normalized;
-};
+  stats.hits += 1;
+  return entry.value;
+}
 
-const createEntry = (
-  value,
-  expiresAt,
-  tags,
-  createdAt
-) => {
-  return {
-    value,
-    expiresAt,
-    tags: new Set(tags),
-    createdAt,
-    accessedAt: createdAt,
-    accessCount: 0,
-  };
-};
-
-export class CacheService {
-  #entries;
-  #pending;
-  #defaultTTL;
-  #maxEntries;
-  #clock;
-  #destroyed;
-  #statistics;
-
-  constructor(options = {}) {
-    if (
-      options === null ||
-      typeof options !== "object" ||
-      Array.isArray(options)
-    ) {
-      throw new TypeError(
-        "Cache options must be an object."
-      );
-    }
-
-    const {
-      defaultTTL = DEFAULT_TTL,
-      maxEntries = DEFAULT_MAX_ENTRIES,
-      clock = Date.now,
-    } = options;
-
-    if (
-      !isFiniteNumber(defaultTTL) ||
-      defaultTTL < 0
-    ) {
-      throw new TypeError(
-        "defaultTTL must be a non-negative number."
-      );
-    }
-
-    if (
-      !Number.isInteger(maxEntries) ||
-      maxEntries < 1
-    ) {
-      throw new TypeError(
-        "maxEntries must be a positive integer."
-      );
-    }
-
-    if (typeof clock !== "function") {
-      throw new TypeError(
-        "clock must be a function."
-      );
-    }
-
-    this.#entries = new Map();
-    this.#pending = new Map();
-
-    this.#defaultTTL = defaultTTL;
-    this.#maxEntries = maxEntries;
-    this.#clock = clock;
-
-    this.#destroyed = false;
-
-    this.#statistics = {
-      hits: 0,
-      misses: 0,
-      writes: 0,
-      updates: 0,
-      deletions: 0,
-      expirations: 0,
-      evictions: 0,
-    };
+export function set(key, value, ttlSeconds) {
+  if (!isValidKey(key)) {
+    return false;
   }
 
-  get size() {
-    this.#assertActive();
-    this.#pruneExpired();
-
-    return this.#entries.size;
+  if (!isValidTtl(ttlSeconds)) {
+    reportCacheError(
+      `Invalid TTL for key "${key}"`,
+      "CACHE_TTL_INVALID",
+      { key, ttlSeconds }
+    );
+    return false;
   }
 
-  get maxEntries() {
-    return this.#maxEntries;
+  const entry = buildEntry(value, ttlSeconds);
+  cache.set(key, entry);
+  return true;
+}
+
+export function remove(key) {
+  if (!isValidKey(key)) {
+    return false;
+  }
+  return cache.delete(key);
+}
+
+export function clear() {
+  cache.clear();
+}
+
+export function has(key) {
+  if (!isValidKey(key)) {
+    return false;
+  }
+  if (!cache.has(key)) {
+    return false;
+  }
+  const entry = cache.get(key);
+  if (isExpired(entry)) {
+    cache.delete(key);
+    return false;
+  }
+  return true;
+}
+
+export function keys() {
+  return Array.from(cache.keys());
+}
+
+export function size() {
+  return cache.size;
+}
+
+export async function getOrFetch(key, fetchFn, ttlSeconds) {
+  if (!isValidKey(key)) {
+    reportCacheError(
+      `Invalid key "${key}" in getOrFetch`,
+      "CACHE_INVALID_KEY",
+      { key }
+    );
+    return null;
   }
 
-  get defaultTTL() {
-    return this.#defaultTTL;
+  if (typeof fetchFn !== "function") {
+    reportCacheError(
+      `Invalid fetch function for key "${key}"`,
+      "CACHE_INVALID_FETCH",
+      { key }
+    );
+    return null;
   }
 
-  get destroyed() {
-    return this.#destroyed;
+  const cached = get(key);
+  if (cached !== null) {
+    return cached;
   }
 
-  get statistics() {
-    this.#assertActive();
-
-    return Object.freeze({
-      ...this.#statistics,
-      size: this.#entries.size,
-      pending: this.#pending.size,
-      maxEntries: this.#maxEntries,
+  try {
+    const freshValue = await fetchFn();
+    set(key, freshValue, ttlSeconds);
+    return freshValue;
+  } catch (error) {
+    reportError({
+      level: "network",
+      source: ERROR_SOURCE,
+      message: `Failed to fetch data for cache key "${key}"`,
+      code: "CACHE_FETCH_FAILED",
+      details: { key },
+      error,
     });
-  }
-
-  #assertActive() {
-    if (this.#destroyed) {
-      throw new Error(
-        "Cache service has been destroyed."
-      );
-    }
-  }
-
-  #now() {
-    const value = this.#clock();
-
-    if (!isFiniteNumber(value)) {
-      throw new Error(
-        "Cache clock returned an invalid timestamp."
-      );
-    }
-
-    return value;
-  }
-
-  #isExpired(entry, now = this.#now()) {
-    return (
-      entry.expiresAt !== null &&
-      now >= entry.expiresAt
-    );
-  }
-
-  #removeEntry(key, reason = "delete") {
-    const entry = this.#entries.get(key);
-
-    if (!entry) {
-      return false;
-    }
-
-    this.#entries.delete(key);
-
-    if (reason === "expiration") {
-      this.#statistics.expirations += 1;
-    } else if (reason === "eviction") {
-      this.#statistics.evictions += 1;
-    } else {
-      this.#statistics.deletions += 1;
-    }
-
-    return true;
-  }
-
-  #pruneExpired() {
-    const now = this.#now();
-
-    for (const [key, entry] of this.#entries) {
-      if (this.#isExpired(entry, now)) {
-        this.#removeEntry(
-          key,
-          "expiration"
-        );
-      }
-    }
-  }
-
-  #touch(key, entry) {
-    entry.accessedAt = this.#now();
-    entry.accessCount += 1;
-
-    // Moving an entry to the end of the Map
-    // makes it the most recently used entry.
-    this.#entries.delete(key);
-    this.#entries.set(key, entry);
-  }
-
-  #evictIfNeeded() {
-    while (
-      this.#entries.size >= this.#maxEntries
-    ) {
-      const oldestKey =
-        this.#entries.keys().next().value;
-
-      if (oldestKey === undefined) {
-        break;
-      }
-
-      this.#removeEntry(
-        oldestKey,
-        "eviction"
-      );
-    }
-  }
-
-  has(key) {
-    this.#assertActive();
-
-    const normalizedKey = normalizeKey(key);
-
-    if (!normalizedKey) {
-      return false;
-    }
-
-    const entry = this.#entries.get(
-      normalizedKey
-    );
-
-    if (!entry) {
-      return false;
-    }
-
-    if (this.#isExpired(entry)) {
-      this.#removeEntry(
-        normalizedKey,
-        "expiration"
-      );
-
-      return false;
-    }
-
-    return true;
-  }
-
-  get(key, fallback = undefined) {
-    this.#assertActive();
-
-    const normalizedKey = normalizeKey(key);
-
-    if (!normalizedKey) {
-      this.#statistics.misses += 1;
-      return fallback;
-    }
-
-    const entry = this.#entries.get(
-      normalizedKey
-    );
-
-    if (!entry) {
-      this.#statistics.misses += 1;
-      return fallback;
-    }
-
-    if (this.#isExpired(entry)) {
-      this.#removeEntry(
-        normalizedKey,
-        "expiration"
-      );
-
-      this.#statistics.misses += 1;
-
-      return fallback;
-    }
-
-    this.#touch(
-      normalizedKey,
-      entry
-    );
-
-    this.#statistics.hits += 1;
-
-    return entry.value;
-  }
-
-  set(key, value, options = {}) {
-    this.#assertActive();
-
-    const normalizedKey = normalizeKey(key);
-
-    if (!normalizedKey) {
-      throw new TypeError(
-        "Cache key must be a non-empty string."
-      );
-    }
-
-    if (
-      options === null ||
-      typeof options !== "object" ||
-      Array.isArray(options)
-    ) {
-      throw new TypeError(
-        "Cache entry options must be an object."
-      );
-    }
-
-    const {
-      ttl = this.#defaultTTL,
-      tags = [],
-    } = options;
-
-    if (
-      !isFiniteNumber(ttl) ||
-      ttl < 0
-    ) {
-      throw new TypeError(
-        "Cache TTL must be a non-negative number."
-      );
-    }
-
-    const now = this.#now();
-
-    const expiresAt = ttl === 0
-      ? null
-      : now + ttl;
-
-    if (
-      expiresAt !== null &&
-      !isFiniteNumber(expiresAt)
-    ) {
-      throw new RangeError(
-        "Cache expiration timestamp is invalid."
-      );
-    }
-
-    const normalizedTags = normalizeTags(tags);
-
-    this.#pruneExpired();
-
-    const isUpdate = this.#entries.has(
-      normalizedKey
-    );
-
-    if (isUpdate) {
-      this.#entries.delete(normalizedKey);
-      this.#statistics.updates += 1;
-    } else {
-      this.#evictIfNeeded();
-      this.#statistics.writes += 1;
-    }
-
-    const entry = createEntry(
-      value,
-      expiresAt,
-      normalizedTags,
-      now
-    );
-
-    this.#entries.set(
-      normalizedKey,
-      entry
-    );
-
-    return value;
-  }
-
-  delete(key) {
-    this.#assertActive();
-
-    const normalizedKey = normalizeKey(key);
-
-    if (!normalizedKey) {
-      return false;
-    }
-
-    return this.#removeEntry(
-      normalizedKey,
-      "delete"
-    );
-  }
-
-  clear() {
-    this.#assertActive();
-
-    const deletedCount = this.#entries.size;
-
-    this.#entries.clear();
-
-    this.#statistics.deletions += deletedCount;
-
-    return deletedCount;
-  }
-
-  keys() {
-    this.#assertActive();
-    this.#pruneExpired();
-
-    return Array.from(this.#entries.keys());
-  }
-
-  values() {
-    this.#assertActive();
-    this.#pruneExpired();
-
-    return Array.from(
-      this.#entries.values(),
-      (entry) => entry.value
-    );
-  }
-
-  entries() {
-    this.#assertActive();
-    this.#pruneExpired();
-
-    return Array.from(
-      this.#entries.entries(),
-      ([key, entry]) => [
-        key,
-        entry.value,
-      ]
-    );
-  }
-
-  getEntryInfo(key) {
-    this.#assertActive();
-
-    const normalizedKey = normalizeKey(key);
-
-    if (!normalizedKey) {
-      return null;
-    }
-
-    const entry = this.#entries.get(
-      normalizedKey
-    );
-
-    if (!entry) {
-      return null;
-    }
-
-    if (this.#isExpired(entry)) {
-      this.#removeEntry(
-        normalizedKey,
-        "expiration"
-      );
-
-      return null;
-    }
-
-    const now = this.#now();
-
-    return Object.freeze({
-      key: normalizedKey,
-      createdAt: entry.createdAt,
-      accessedAt: entry.accessedAt,
-      accessCount: entry.accessCount,
-      expiresAt: entry.expiresAt,
-      remainingTTL:
-        entry.expiresAt === null
-          ? null
-          : Math.max(
-              0,
-              entry.expiresAt - now
-            ),
-      tags: Object.freeze(
-        Array.from(entry.tags)
-      ),
-    });
-  }
-
-  invalidateTag(tag) {
-    this.#assertActive();
-
-    if (
-      typeof tag !== "string" ||
-      !tag.trim()
-    ) {
-      return 0;
-    }
-
-    const normalizedTag = tag.trim();
-
-    let deletedCount = 0;
-
-    for (const [key, entry] of this.#entries) {
-      if (entry.tags.has(normalizedTag)) {
-        if (
-          this.#removeEntry(
-            key,
-            "delete"
-          )
-        ) {
-          deletedCount += 1;
-        }
-      }
-    }
-
-    return deletedCount;
-  }
-
-  invalidateTags(tags, options = {}) {
-    this.#assertActive();
-
-    if (
-      options === null ||
-      typeof options !== "object" ||
-      Array.isArray(options)
-    ) {
-      throw new TypeError(
-        "invalidateTags options must be an object."
-      );
-    }
-
-    const normalizedTags = normalizeTags(tags);
-
-    if (normalizedTags.length === 0) {
-      return 0;
-    }
-
-    const {
-      match = "any",
-    } = options;
-
-    if (
-      match !== "any" &&
-      match !== "all"
-    ) {
-      throw new TypeError(
-        'Tag match must be "any" or "all".'
-      );
-    }
-
-    let deletedCount = 0;
-
-    for (const [key, entry] of this.#entries) {
-      const matches = match === "all"
-        ? normalizedTags.every(
-            (tag) => entry.tags.has(tag)
-          )
-        : normalizedTags.some(
-            (tag) => entry.tags.has(tag)
-          );
-
-      if (matches) {
-        if (
-          this.#removeEntry(
-            key,
-            "delete"
-          )
-        ) {
-          deletedCount += 1;
-        }
-      }
-    }
-
-    return deletedCount;
-  }
-
-  async getOrSet(
-    key,
-    factory,
-    options = {}
-  ) {
-    this.#assertActive();
-
-    const normalizedKey = normalizeKey(key);
-
-    if (!normalizedKey) {
-      throw new TypeError(
-        "Cache key must be a non-empty string."
-      );
-    }
-
-    if (typeof factory !== "function") {
-      throw new TypeError(
-        "Cache factory must be a function."
-      );
-    }
-
-    if (this.has(normalizedKey)) {
-      return this.get(normalizedKey);
-    }
-
-    if (this.#pending.has(normalizedKey)) {
-      return this.#pending.get(normalizedKey);
-    }
-
-    const pendingPromise = Promise.resolve()
-      .then(() => factory())
-      .then((value) => {
-        if (!this.#destroyed) {
-          this.set(
-            normalizedKey,
-            value,
-            options
-          );
-        }
-
-        return value;
-      })
-      .finally(() => {
-        if (
-          this.#pending.get(normalizedKey) ===
-          pendingPromise
-        ) {
-          this.#pending.delete(normalizedKey);
-        }
-      });
-
-    this.#pending.set(
-      normalizedKey,
-      pendingPromise
-    );
-
-    return pendingPromise;
-  }
-
-  prune() {
-    this.#assertActive();
-
-    const before = this.#entries.size;
-
-    this.#pruneExpired();
-
-    return before - this.#entries.size;
-  }
-
-  resetStatistics() {
-    this.#assertActive();
-
-    for (const key of Object.keys(this.#statistics)) {
-      this.#statistics[key] = 0;
-    }
-
-    return this.statistics;
-  }
-
-  destroy() {
-    if (this.#destroyed) {
-      return;
-    }
-
-    this.#entries.clear();
-    this.#pending.clear();
-
-    this.#destroyed = true;
+    return null;
   }
 }
 
-export const createCacheService = (options = {}) => {
-  return new CacheService(options);
-};
+export function cleanupExpired() {
+  let removed = 0;
+  for (const [key, entry] of cache.entries()) {
+    if (isExpired(entry)) {
+      cache.delete(key);
+      removed += 1;
+    }
+  }
+  return removed;
+}
 
-export default createCacheService;
+export function getStats() {
+  const total = stats.hits + stats.misses;
+  const hitRate = total === 0 ? 0 : Math.round((stats.hits / total) * 100);
+  return {
+    size: cache.size,
+    hits: stats.hits,
+    misses: stats.misses,
+    hitRate: `${hitRate}%`,
+  };
+}
+
+export function resetStats() {
+  stats.hits = 0;
+  stats.misses = 0;
+}
