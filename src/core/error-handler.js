@@ -1,305 +1,254 @@
-
 /*
  * Mehrdad Moshtaqi Website
  * Error Handler
- * Version: 1.1.0
+ * Version: 1.0.0
  *
- * Centralized application error management.
+ * Provides centralized error reporting, classification, and safe handling.
  *
  * Features:
- * - Error normalization.
- * - Centralized error reporting.
- * - Bounded error history.
- * - Safe context capture.
- * - Optional EventBus integration.
- * - Optional error reporting callback.
- * - Sync and async function capturing.
- * - Error reporting isolation.
- * - Lifecycle management.
+ * - Structured error reporting with level classification.
+ * - Four error levels: critical, system, user, network.
+ * - Sensitive data redaction before logging.
+ * - Bounded error history (no memory leaks).
+ * - Event Bus integration for error propagation.
+ * - Listener error isolation.
+ * - Safe fallback when console is unavailable.
+ * - Centralized error classification helpers.
+ * - Error history inspection and clearing.
  */
 
-const copyContext = (context) => {
-  if (
-    context === null ||
-    typeof context !== "object" ||
-    Array.isArray(context)
-  ) {
-    return Object.create(null);
+import { publish } from "./event-bus.js";
+
+const ERROR_REPORTED_EVENT = "core:error:reported";
+const HISTORY_LIMIT = 50;
+
+const VALID_LEVELS = ["critical", "system", "user", "network"];
+
+const SENSITIVE_KEYS = [
+  "token",
+  "password",
+  "secret",
+  "apikey",
+  "api_key",
+  "authorization",
+  "cookie",
+  "session",
+];
+
+let errorHistory = [];
+const listeners = new Map();
+let listenerCounter = { value: 0 };
+
+function isValidLevel(level) {
+  return typeof level === "string" && VALID_LEVELS.includes(level);
+}
+
+function isValidSource(source) {
+  return typeof source === "string" && source.length > 0;
+}
+
+function isSensitiveKey(key) {
+  if (typeof key !== "string") {
+    return false;
+  }
+  const lowered = key.toLowerCase();
+  return SENSITIVE_KEYS.some((sensitive) => lowered.includes(sensitive));
+}
+
+function redactValue(value, depth) {
+  if (depth > 5) {
+    return "[REDACTED_DEPTH]";
   }
 
-  const result = Object.create(null);
-
-  try {
-    const descriptors = Object.getOwnPropertyDescriptors(context);
-
-    for (const [key, descriptor] of Object.entries(descriptors)) {
-      if (Object.prototype.hasOwnProperty.call(descriptor, "value")) {
-        Object.defineProperty(result, key, {
-          value: descriptor.value,
-          enumerable: true,
-          configurable: false,
-          writable: false
-        });
-      }
-    }
-  } catch {
-    // A hostile Proxy or inaccessible descriptor set yields an empty context.
-    return Object.create(null);
+  if (value === null || value === undefined) {
+    return value;
   }
 
-  return Object.freeze(result);
-};
-
-export class ErrorHandler {
-  #errors = [];
-  #nextId = 0;
-  #maxErrors;
-  #eventBus;
-  #onError;
-  #destroyed = false;
-
-  constructor(options = {}) {
-    if (
-      options === null ||
-      typeof options !== "object" ||
-      Array.isArray(options)
-    ) {
-      throw new TypeError("ErrorHandler options must be an object.");
-    }
-
-    const maxErrors = options.maxErrors ?? 100;
-
-    if (!Number.isSafeInteger(maxErrors) || maxErrors < 1) {
-      throw new TypeError("maxErrors must be a positive safe integer.");
-    }
-
-    if (options.eventBus != null && typeof options.eventBus.emit !== "function") {
-      throw new TypeError("eventBus must provide an emit method.");
-    }
-
-    if (options.onError != null && typeof options.onError !== "function") {
-      throw new TypeError("onError must be a function.");
-    }
-
-    this.#maxErrors = maxErrors;
-    this.#eventBus = options.eventBus ?? null;
-    this.#onError = options.onError ?? null;
+  if (typeof value !== "object") {
+    return value;
   }
 
-  normalize(value) {
-    if (value instanceof Error) {
-      return value;
-    }
-
-    if (value === undefined) {
-      return new Error("Unknown error (undefined value).");
-    }
-
-    if (value === null) {
-      return new Error("Unknown error (null value).");
-    }
-
-    if (typeof value === "string") {
-      return new Error(value);
-    }
-
-    let message;
-
-    try {
-      message = JSON.stringify(value);
-    } catch {
-      message = undefined;
-    }
-
-    if (message === undefined) {
-      try {
-        message = String(value);
-      } catch {
-        message = "[unserializable value]";
-      }
-    }
-
-    return new Error(message);
-  }
-
-  #createRecord(error, context) {
-    if (this.#destroyed) {
-      return null;
-    }
-
-    this.#nextId += 1;
-
-    const record = Object.freeze({
-      id: this.#nextId,
-      error,
-      name: typeof error.name === "string" ? error.name : "Error",
-      message: typeof error.message === "string" ? error.message : String(error.message ?? ""),
-      stack: typeof error.stack === "string" ? error.stack : null,
-      context: copyContext(context),
-      timestamp: Date.now()
-    });
-
-    this.#errors.push(record);
-
-    if (this.#errors.length > this.#maxErrors) {
-      this.#errors.splice(0, this.#errors.length - this.#maxErrors);
-    }
-
-    this.#notify(record);
-    return record;
-  }
-
-  handle(value, context = {}) {
-    if (this.#destroyed) {
-      return null;
-    }
-
-    return this.#createRecord(this.normalize(value), context);
-  }
-
-  report(value, context = {}) {
-    return this.handle(value, context);
-  }
-
-  capture(callback, context = {}) {
-    this.#assertActive();
-
-    if (typeof callback !== "function") {
-      throw new TypeError("Captured callback must be a function.");
-    }
-
-    const handler = this;
-
-    return function (...args) {
-      let result;
-
-      try {
-        result = callback.apply(this, args);
-
-        if (result !== null && result !== undefined) {
-          const then = result.then;
-
-          if (typeof then === "function") {
-            return Promise.resolve(result).catch((error) => {
-              handler.handle(error, context);
-              throw error;
-            });
-          }
-        }
-
-        return result;
-      } catch (error) {
-        handler.handle(error, context);
-        throw error;
-      }
+  if (value instanceof Error) {
+    return {
+      name: value.name,
+      message: value.message,
+      stack: value.stack,
     };
   }
 
-  async execute(callback, context = {}) {
-    this.#assertActive();
-
-    if (typeof callback !== "function") {
-      throw new TypeError("Execute callback must be a function.");
-    }
-
-    try {
-      const value = await callback();
-
-      return {
-        success: true,
-        value,
-        error: null,
-        record: null
-      };
-    } catch (value) {
-      const error = this.normalize(value);
-      const record = this.#createRecord(error, context);
-
-      return {
-        success: false,
-        value: undefined,
-        error,
-        record
-      };
-    }
+  if (Array.isArray(value)) {
+    return value.map((item) => redactValue(item, depth + 1));
   }
 
-  getErrors(options = {}) {
-    if (
-      options === null ||
-      typeof options !== "object" ||
-      Array.isArray(options)
-    ) {
-      throw new TypeError("getErrors options must be an object.");
-    }
-
-    const limit = options.limit ?? this.#errors.length;
-
-    if (!Number.isSafeInteger(limit) || limit < 0) {
-      throw new TypeError("Error history limit must be a non-negative safe integer.");
-    }
-
-    return limit === 0 ? [] : this.#errors.slice(-limit).reverse();
-  }
-
-  get lastError() {
-    return this.#errors.length === 0
-      ? null
-      : this.#errors[this.#errors.length - 1];
-  }
-
-  get size() {
-    return this.#errors.length;
-  }
-
-  get destroyed() {
-    return this.#destroyed;
-  }
-
-  clear() {
-    const count = this.#errors.length;
-    this.#errors = [];
-    return count;
-  }
-
-  #notify(record) {
-    if (this.#onError) {
-      try {
-        const result = this.#onError(record);
-
-        if (result && typeof result.then === "function") {
-          Promise.resolve(result).catch(() => {});
-        }
-      } catch {
-        // Reporting callback failures are isolated.
-      }
-    }
-
-    if (this.#eventBus) {
-      try {
-        this.#eventBus.emit("error:handled", record);
-      } catch {
-        // EventBus failures are isolated.
-      }
+  const result = {};
+  for (const key of Object.keys(value)) {
+    if (isSensitiveKey(key)) {
+      result[key] = "[REDACTED]";
+    } else {
+      result[key] = redactValue(value[key], depth + 1);
     }
   }
+  return result;
+}
 
-  #assertActive() {
-    if (this.#destroyed) {
-      throw new Error("ErrorHandler has already been destroyed.");
-    }
+function buildErrorRecord(payload) {
+  return {
+    level: payload.level,
+    source: payload.source,
+    message: payload.message,
+    code: payload.code || null,
+    details: payload.details ? redactValue(payload.details, 0) : null,
+    error: payload.error ? redactValue(payload.error, 0) : null,
+    timestamp: Date.now(),
+  };
+}
+
+function logToConsole(record) {
+  if (typeof console === "undefined") {
+    return;
   }
 
-  destroy() {
-    if (this.#destroyed) {
-      return;
-    }
+  const prefix = `[${record.level.toUpperCase()}][${record.source}]`;
 
-    this.clear();
-    this.#eventBus = null;
-    this.#onError = null;
-    this.#destroyed = true;
+  if (record.level === "critical" && console.error) {
+    console.error(prefix, record.message, record);
+  } else if (record.level === "system" && console.error) {
+    console.error(prefix, record.message, record);
+  } else if (record.level === "network" && console.warn) {
+    console.warn(prefix, record.message, record);
+  } else if (record.level === "user" && console.info) {
+    console.info(prefix, record.message, record);
   }
 }
 
-export default ErrorHandler;
+function notifyListeners(record) {
+  const snapshot = Array.from(listeners.values());
+  for (const entry of snapshot) {
+    if (!entry.active) {
+      continue;
+    }
+    try {
+      entry.callback(record);
+    } catch (listenerError) {
+      if (typeof console !== "undefined" && console.error) {
+        console.error(
+          `[ErrorHandler] Error in error listener (${entry.id}):`,
+          listenerError
+        );
+      }
+    }
+  }
+}
+
+function appendToHistory(record) {
+  errorHistory.push(record);
+  if (errorHistory.length > HISTORY_LIMIT) {
+    errorHistory = errorHistory.slice(-HISTORY_LIMIT);
+  }
+}
+
+export function reportError(payload) {
+  if (!payload || typeof payload !== "object") {
+    if (typeof console !== "undefined" && console.error) {
+      console.error("[ErrorHandler] reportError called with invalid payload.");
+    }
+    return null;
+  }
+
+  if (!isValidLevel(payload.level)) {
+    if (typeof console !== "undefined" && console.error) {
+      console.error(
+        `[ErrorHandler] Invalid error level: "${payload.level}".`,
+        "Valid levels:",
+        VALID_LEVELS
+      );
+    }
+    return null;
+  }
+
+  if (!isValidSource(payload.source)) {
+    if (typeof console !== "undefined" && console.error) {
+      console.error("[ErrorHandler] Invalid error source.");
+    }
+    return null;
+  }
+
+  if (typeof payload.message !== "string" || payload.message.length === 0) {
+    if (typeof console !== "undefined" && console.error) {
+      console.error("[ErrorHandler] Invalid error message.");
+    }
+    return null;
+  }
+
+  const record = buildErrorRecord(payload);
+
+  logToConsole(record);
+  appendToHistory(record);
+  notifyListeners(record);
+
+  publish(ERROR_REPORTED_EVENT, record);
+
+  return record;
+}
+
+export function subscribe(callback) {
+  if (typeof callback !== "function") {
+    if (typeof console !== "undefined" && console.warn) {
+      console.warn("[ErrorHandler] subscribe called with invalid callback.");
+    }
+    return null;
+  }
+
+  listenerCounter.value += 1;
+  const id = `err_listener_${listenerCounter.value}`;
+  const entry = {
+    id,
+    callback,
+    active: true,
+  };
+
+  listeners.set(id, entry);
+
+  return {
+    id: entry.id,
+    unsubscribe: () => unsubscribe({ id: entry.id }),
+  };
+}
+
+export function unsubscribe(subscription) {
+  if (!subscription || typeof subscription !== "object") {
+    return false;
+  }
+
+  const { id } = subscription;
+
+  if (!id) {
+    return false;
+  }
+
+  const entry = listeners.get(id);
+
+  if (!entry) {
+    return false;
+  }
+
+  entry.active = false;
+  listeners.delete(id);
+  return true;
+}
+
+export function getRecentErrors() {
+  return errorHistory.slice();
+}
+
+export function clearHistory() {
+  errorHistory = [];
+}
+
+export function getListenerCount() {
+  return listeners.size;
+}
+
+export function getValidLevels() {
+  return VALID_LEVELS.slice();
+}
