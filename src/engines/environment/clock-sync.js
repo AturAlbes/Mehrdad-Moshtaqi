@@ -1,411 +1,248 @@
-
 /*
  * Mehrdad Moshtaqi Website
- * Astronomical Clock Sync Engine
- * Version: 1.0.2
+ * Clock Sync
+ * Version: 1.0.0
  *
- * Responsibilities:
- * - Astronomical day/night detection.
- * - Sunrise and sunset tracking.
- * - Polar day/night handling.
- * - Optional browser geolocation.
- * - Lifecycle synchronization.
+ * Schedules and applies astronomical season changes at the exact event time.
+ * Handles browser timer limitations with periodic re-checks and
+ * visibility/focus recovery mechanisms.
  *
- * Does not control UI theme.
+ * Features:
+ * - Automatic scheduling of the next season change event.
+ * - Long timeout protection (periodic re-checks for distant events).
+ * - Visibility change and focus listeners for tab return recovery.
+ * - Manual check via checkNow for forced refresh.
+ * - State Manager integration for last season change time.
+ * - Event Bus integration with site:environment:change.
+ * - Error Handler integration for scheduling failures.
+ * - Clean teardown of timers and listeners on destroy.
  */
 
-import {
-  getSunriseSunset,
-  getDayNight
-} from "../../utilities/astronomical-clock.js";
+import { APP_CONFIG } from "../../config/app-config.js";
+import { publish } from "../../core/event-bus.js";
+import { setState, getState } from "../../core/state-manager.js";
+import { reportError } from "../../core/error-handler.js";
+import * as seasonEngine from "./season-engine.js";
+import { now } from "../../utilities/date-utils.js";
 
-import {
-  getEnvironmentConfig
-} from "../../config/environment-config.js";
+const OWNER = "clock-sync";
+const ERROR_SOURCE = "clock-sync";
+const ENVIRONMENT_CHANGE_EVENT = "site:environment:change";
 
-const DEFAULTS = {
-  updateInterval: 60000,
-  debug: false
-};
+const MAX_TIMEOUT_MS = 2147483647;
+const SAFE_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
-const isValidCoordinates = (latitude, longitude) => (
-  typeof latitude === "number" &&
-  Number.isFinite(latitude) &&
-  latitude >= -90 &&
-  latitude <= 90 &&
-  typeof longitude === "number" &&
-  Number.isFinite(longitude) &&
-  longitude >= -180 &&
-  longitude <= 180
-);
+let timeoutId = null;
+let scheduledFor = null;
+let initialized = false;
+let visibilityHandler = null;
+let focusHandler = null;
 
-const isValidInterval = value =>
-  Number.isFinite(value) &&
-  value >= 1000 &&
-  value <= 2147483647;
+function clearSchedule() {
+  if (timeoutId !== null) {
+    clearTimeout(timeoutId);
+    timeoutId = null;
+  }
+  scheduledFor = null;
+}
 
-export class ClockSync {
-  constructor(options = {}) {
-    if (
-      options === null ||
-      typeof options !== "object" ||
-      Array.isArray(options)
-    ) {
-      throw new TypeError("ClockSync options must be an object.");
-    }
+function computeDelay(targetTimestampSeconds) {
+  const nowMs = now().getTime();
+  const targetMs = targetTimestampSeconds * 1000;
+  return targetMs - nowMs;
+}
 
-    const environment = options.environmentConfig ||
-      getEnvironmentConfig();
+function publishSeasonChange(season) {
+  const theme = getState("environment.theme");
+  const timestamp = Math.floor(now().getTime() / 1000);
 
-    this.environmentConfig = environment.dayNight;
+  publish(ENVIRONMENT_CHANGE_EVENT, {
+    season,
+    theme: theme || null,
+    timestamp,
+    source: "environment-engine",
+  });
+}
 
-    this.config = {
-      ...DEFAULTS,
-      ...options
-    };
-
-    if (!isValidInterval(this.config.updateInterval)) {
-      throw new TypeError("Invalid clock update interval.");
-    }
-
-    this.now = typeof options.now === "function"
-      ? options.now
-      : () => Date.now();
-
-    this.latitude = null;
-    this.longitude = null;
-
-    this.dayNight = "unknown";
-    this.sunrise = null;
-    this.sunset = null;
-    this.solarStatus = "unknown";
-
-    this.listeners = new Set();
-
-    this.timer = null;
-    this.started = false;
-    this.destroyed = false;
-
-    this.handleVisibilityChange =
-      this.handleVisibilityChange.bind(this);
-
-    this.handleWindowFocus =
-      this.handleWindowFocus.bind(this);
+function applyCurrentSeason() {
+  const events = seasonEngine.getEvents();
+  if (!events || events.length === 0) {
+    return false;
   }
 
-  log(...args) {
-    if (this.config.debug) {
-      console.info("[ClockSync]", ...args);
+  const currentDate = now();
+  let season = null;
+
+  for (let i = events.length - 1; i >= 0; i -= 1) {
+    if (events[i].timestamp <= Math.floor(currentDate.getTime() / 1000)) {
+      season = events[i].season;
+      break;
     }
   }
 
-  getState() {
-    const timestamp = this.now();
-
-    return {
-      timestamp: Number.isFinite(timestamp)
-        ? new Date(timestamp).toISOString()
-        : null,
-      latitude: this.latitude,
-      longitude: this.longitude,
-      dayNight: this.dayNight,
-      sunrise: this.sunrise,
-      sunset: this.sunset,
-      solarStatus: this.solarStatus,
-      hasLocation: this.hasLocation()
-    };
+  if (!season) {
+    return false;
   }
 
-  hasLocation() {
-    return isValidCoordinates(
-      this.latitude,
-      this.longitude
-    );
+  const previousSeason = getState("environment.season");
+
+  if (season === previousSeason) {
+    return false;
   }
 
-  onChange(callback) {
-    if (typeof callback !== "function") {
-      throw new TypeError("Listener must be a function.");
+  setState("environment.season", season, "environment-engine");
+  setState("environment.lastUpdate", Math.floor(currentDate.getTime() / 1000), "environment-engine");
+  publishSeasonChange(season);
+
+  return true;
+}
+
+function scheduleNext() {
+  clearSchedule();
+
+  const nextChange = seasonEngine.getNextChange();
+  if (!nextChange) {
+    return false;
+  }
+
+  const delay = computeDelay(nextChange.timestamp);
+
+  if (delay <= 0) {
+    handleChange();
+    return true;
+  }
+
+  const safeDelay = Math.min(delay, SAFE_INTERVAL_MS);
+
+  scheduledFor = nextChange.timestamp;
+
+  timeoutId = setTimeout(() => {
+    timeoutId = null;
+
+    if (Date.now() >= nextChange.timestamp * 1000) {
+      handleChange();
+    } else {
+      scheduleNext();
     }
+  }, safeDelay);
 
-    if (this.destroyed) return () => {};
+  return true;
+}
 
-    this.listeners.add(callback);
+function handleChange() {
+  const applied = applyCurrentSeason();
 
-    return () => this.listeners.delete(callback);
-  }
-
-  emit() {
-    if (this.destroyed) return;
-
-    const state = this.getState();
-
-    for (const listener of this.listeners) {
-      try {
-        listener(state);
-      } catch (error) {
-        this.log("Listener error:", error);
+  if (!applied) {
+    const events = seasonEngine.getEvents();
+    if (events && events.length > 0) {
+      const currentTimestamp = Math.floor(now().getTime() / 1000);
+      let currentSeason = null;
+      for (let i = events.length - 1; i >= 0; i -= 1) {
+        if (events[i].timestamp <= currentTimestamp) {
+          currentSeason = events[i].season;
+          break;
+        }
+      }
+      if (currentSeason) {
+        setState("environment.season", currentSeason, "environment-engine");
       }
     }
   }
 
-  setLocation(latitude, longitude) {
-    if (this.destroyed) {
-      throw new Error("ClockSync has been destroyed.");
-    }
+  scheduleNext();
+}
 
-    if (!isValidCoordinates(latitude, longitude)) {
-      throw new TypeError("Invalid latitude or longitude.");
-    }
-
-    this.latitude = latitude;
-    this.longitude = longitude;
-
-    return this.refresh();
+export function init() {
+  if (initialized) {
+    return;
   }
 
-  clearLocation() {
-    if (this.destroyed) return this.getState();
-
-    this.latitude = null;
-    this.longitude = null;
-
-    this.sunrise = null;
-    this.sunset = null;
-
-    this.dayNight = "unknown";
-    this.solarStatus = "unknown";
-
-    this.emit();
-
-    return this.getState();
-  }
-
-  requestLocation(options = {}) {
-    if (this.destroyed) {
-      return Promise.reject(
-        new Error("ClockSync has been destroyed.")
-      );
-    }
-
-    if (!this.environmentConfig.enabled) {
-      return Promise.reject(
-        new Error("Astronomical day/night detection is disabled.")
-      );
-    }
-
-    if (
-      typeof navigator === "undefined" ||
-      !navigator.geolocation
-    ) {
-      return Promise.reject(
-        new Error("Geolocation is unavailable.")
-      );
-    }
-
-    if (
-      options === null ||
-      typeof options !== "object" ||
-      Array.isArray(options)
-    ) {
-      return Promise.reject(
-        new TypeError("Geolocation options must be an object.")
-      );
-    }
-
-    return new Promise((resolve, reject) => {
-      navigator.geolocation.getCurrentPosition(
-        position => {
-          if (this.destroyed) {
-            reject(
-              new Error("ClockSync has been destroyed.")
-            );
-            return;
-          }
-
-          try {
-            resolve(
-              this.setLocation(
-                position.coords.latitude,
-                position.coords.longitude
-              )
-            );
-          } catch (error) {
-            reject(error);
-          }
-        },
-        error => reject(error),
-        {
-          enableHighAccuracy: false,
-          timeout: 10000,
-          maximumAge: 300000,
-          ...options
-        }
-      );
+  if (!seasonEngine.isInitialized()) {
+    reportError({
+      level: "system",
+      source: ERROR_SOURCE,
+      message: "Clock Sync initialized before Season Engine. Scheduling skipped.",
+      code: "CLOCK_SEASON_NOT_READY",
     });
+    initialized = true;
+    return;
   }
 
-  refresh() {
-    if (this.destroyed) return this.getState();
+  scheduleNext();
 
-    if (
-      !this.environmentConfig.enabled ||
-      !this.hasLocation()
-    ) {
-      this.dayNight = "unknown";
-      this.sunrise = null;
-      this.sunset = null;
-      this.solarStatus = "unknown";
-
-      this.emit();
-
-      return this.getState();
+  visibilityHandler = () => {
+    if (typeof document !== "undefined" && document.visibilityState === "visible") {
+      checkNow();
     }
+  };
 
-    const timestamp = this.now();
+  focusHandler = () => {
+    checkNow();
+  };
 
-    if (!Number.isFinite(timestamp)) {
-      this.dayNight = "unknown";
-      this.solarStatus = "unknown";
-      this.emit();
-
-      return this.getState();
-    }
-
-    const now = new Date(timestamp);
-
-    const events = getSunriseSunset(
-      now,
-      this.latitude,
-      this.longitude
-    );
-
-    if (!events) {
-      this.dayNight = "unknown";
-      this.sunrise = null;
-      this.sunset = null;
-      this.solarStatus = "unknown";
-
-      this.emit();
-
-      return this.getState();
-    }
-
-    this.sunrise = events.sunrise === null
-      ? null
-      : new Date(events.sunrise).toISOString();
-
-    this.sunset = events.sunset === null
-      ? null
-      : new Date(events.sunset).toISOString();
-
-    this.solarStatus = events.status;
-
-    this.dayNight = getDayNight(
-      now,
-      this.latitude,
-      this.longitude
-    );
-
-    this.emit();
-
-    return this.getState();
+  if (typeof document !== "undefined") {
+    document.addEventListener("visibilitychange", visibilityHandler);
   }
 
-  handleVisibilityChange() {
-    if (
-      !this.destroyed &&
-      typeof document !== "undefined" &&
-      document.visibilityState === "visible"
-    ) {
-      this.refresh();
-    }
+  if (typeof window !== "undefined") {
+    window.addEventListener("focus", focusHandler);
   }
 
-  handleWindowFocus() {
-    if (!this.destroyed) {
-      this.refresh();
-    }
-  }
-
-  attachLifecycleListeners() {
-    if (typeof document !== "undefined") {
-      document.addEventListener(
-        "visibilitychange",
-        this.handleVisibilityChange
-      );
-    }
-
-    if (typeof window !== "undefined") {
-      window.addEventListener(
-        "focus",
-        this.handleWindowFocus
-      );
-    }
-  }
-
-  detachLifecycleListeners() {
-    if (typeof document !== "undefined") {
-      document.removeEventListener(
-        "visibilitychange",
-        this.handleVisibilityChange
-      );
-    }
-
-    if (typeof window !== "undefined") {
-      window.removeEventListener(
-        "focus",
-        this.handleWindowFocus
-      );
-    }
-  }
-
-  schedule() {
-    clearTimeout(this.timer);
-    this.timer = null;
-
-    if (!this.started || this.destroyed) return;
-
-    this.timer = setTimeout(() => {
-      this.refresh();
-      this.schedule();
-    }, this.config.updateInterval);
-  }
-
-  start() {
-    if (this.destroyed) {
-      throw new Error("Cannot start a destroyed ClockSync.");
-    }
-
-    if (this.started) return this.getState();
-
-    this.started = true;
-
-    this.attachLifecycleListeners();
-
-    this.refresh();
-    this.schedule();
-
-    return this.getState();
-  }
-
-  destroy() {
-    if (this.destroyed) return;
-
-    this.destroyed = true;
-    this.started = false;
-
-    clearTimeout(this.timer);
-
-    this.timer = null;
-
-    this.detachLifecycleListeners();
-    this.listeners.clear();
-  }
+  initialized = true;
 }
 
-export function createClockSync(options = {}) {
-  return new ClockSync(options);
+export function destroy() {
+  if (!initialized) {
+    return;
+  }
+
+  clearSchedule();
+
+  if (visibilityHandler && typeof document !== "undefined") {
+    document.removeEventListener("visibilitychange", visibilityHandler);
+  }
+
+  if (focusHandler && typeof window !== "undefined") {
+    window.removeEventListener("focus", focusHandler);
+  }
+
+  visibilityHandler = null;
+  focusHandler = null;
+  initialized = false;
 }
 
-export default createClockSync;
+export function checkNow() {
+  const nextChange = seasonEngine.getNextChange();
+
+  if (!nextChange) {
+    clearSchedule();
+    return false;
+  }
+
+  const currentMs = now().getTime();
+  const targetMs = nextChange.timestamp * 1000;
+
+  if (currentMs >= targetMs) {
+    handleChange();
+    return true;
+  }
+
+  if (scheduledFor !== nextChange.timestamp) {
+    scheduleNext();
+    return true;
+  }
+
+  return false;
+}
+
+export function getScheduledTime() {
+  return scheduledFor;
+}
+
+export function isScheduled() {
+  return timeoutId !== null;
+}
+
+export function isInitialized() {
+  return initialized;
+}
