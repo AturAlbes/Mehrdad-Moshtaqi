@@ -1,7 +1,7 @@
 /*
  * Mehrdad Moshtaqi Website
  * Application Configuration
- * Version: 1.0.0
+ * Version: 1.1.0
  *
  * Provides technical and behavioral configuration for the application.
  * Contains no displayable content - only technical settings.
@@ -12,7 +12,7 @@
  * - Language direction mapping (RTL/LTR).
  * - Astronomical season detection configuration.
  * - System-based theme detection with manual override support.
- * - Supported media formats per media type.
+ * - Supported media formats per media type (plural folder names).
  * - Performance optimization toggles.
  * - Cache TTL values for various data categories.
  * - API client timeout and retry settings.
@@ -48,15 +48,19 @@ export const APP_CONFIG = {
   },
 
   media: {
-    image: {
+    images: {
       formats: ["avif", "webp", "jpeg", "png"],
       preferred: "avif",
     },
-    audio: {
+    music: {
       formats: ["opus", "mp3", "ogg"],
       preferred: "opus",
     },
-    video: {
+    sounds: {
+      formats: ["opus", "mp3", "ogg"],
+      preferred: "opus",
+    },
+    videos: {
       formats: ["webm", "mp4"],
       preferred: "webm",
     },
@@ -99,19 +103,31 @@ export function isLanguageSupported(language) {
   return APP_CONFIG.language.supported.includes(language);
 }
 
-export function getSupportedImageFormats() {
-  return APP_CONFIG.media.image.formats.slice();
-}
-
-export function getSupportedAudioFormats() {
-  return APP_CONFIG.media.audio.formats.slice();
-}
-
-export function getSupportedVideoFormats() {
-  return APP_CONFIG.media.video.formats.slice();
+export function getSupportedFormats(mediaType) {
+  const config = APP_CONFIG.media[mediaType];
+  if (!config || !Array.isArray(config.formats)) {
+    return [];
+  }
+  return config.formats.slice();
 }
 
 export function getPreferredFormat(mediaType) {
   const config = APP_CONFIG.media[mediaType];
   return config ? config.preferred : null;
+}
+
+export function getSupportedImageFormats() {
+  return getSupportedFormats("images");
+}
+
+export function getSupportedMusicFormats() {
+  return getSupportedFormats("music");
+}
+
+export function getSupportedSoundFormats() {
+  return getSupportedFormats("sounds");
+}
+
+export function getSupportedVideoFormats() {
+  return getSupportedFormats("videos");
 }
