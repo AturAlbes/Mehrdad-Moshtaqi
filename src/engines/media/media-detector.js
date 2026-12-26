@@ -1,7 +1,7 @@
 /*
  * Mehrdad Moshtaqi Website
  * Media Detector
- * Version: 1.0.0
+ * Version: 1.1.0
  *
  * Detects media type and format from URLs using path-based and
  * extension-based detection. Supports all media types defined
@@ -21,8 +21,8 @@
 import { APP_CONFIG } from "../../config/app-config.js";
 
 const PATH_TYPE_MAP = [
-  { segment: "/media/images/", type: "image" },
-  { segment: "/media/videos/", type: "video" },
+  { segment: "/media/images/", type: "images" },
+  { segment: "/media/videos/", type: "videos" },
   { segment: "/media/music/", type: "music" },
   { segment: "/media/sounds/", type: "sounds" },
 ];
@@ -32,18 +32,21 @@ const AUDIO_EXTRAS = ["wav", "flac", "aac", "m4a"];
 const VIDEO_EXTRAS = ["mov", "avi", "mkv"];
 
 function buildExtensionMap() {
-  const imageFormats = APP_CONFIG.media.image.formats.slice();
-  const audioFormats = APP_CONFIG.media.audio.formats.slice();
-  const videoFormats = APP_CONFIG.media.video.formats.slice();
+  const imageFormats = APP_CONFIG.media.images.formats.slice();
+  const musicFormats = APP_CONFIG.media.music.formats.slice();
+  const soundFormats = APP_CONFIG.media.sounds.formats.slice();
+  const videoFormats = APP_CONFIG.media.videos.formats.slice();
 
   const imageExtensions = [...imageFormats, ...IMAGE_EXTRAS];
-  const audioExtensions = [...audioFormats, ...AUDIO_EXTRAS];
+  const audioExtensions = [
+    ...new Set([...musicFormats, ...soundFormats, ...AUDIO_EXTRAS]),
+  ];
   const videoExtensions = [...videoFormats, ...VIDEO_EXTRAS];
 
   return {
-    image: imageExtensions,
+    images: imageExtensions,
     audio: audioExtensions,
-    video: videoExtensions,
+    videos: videoExtensions,
   };
 }
 
@@ -100,12 +103,12 @@ export function getMediaTypeFromExtension(extension) {
     ? extension.slice(1).toLowerCase()
     : extension.toLowerCase();
 
-  if (EXTENSION_MAP.image.includes(clean)) {
-    return "image";
+  if (EXTENSION_MAP.images.includes(clean)) {
+    return "images";
   }
 
-  if (EXTENSION_MAP.video.includes(clean)) {
-    return "video";
+  if (EXTENSION_MAP.videos.includes(clean)) {
+    return "videos";
   }
 
   if (EXTENSION_MAP.audio.includes(clean)) {
@@ -137,11 +140,11 @@ export function detectMediaType(url) {
 }
 
 export function isImage(url) {
-  return detectMediaType(url) === "image";
+  return detectMediaType(url) === "images";
 }
 
 export function isVideo(url) {
-  return detectMediaType(url) === "video";
+  return detectMediaType(url) === "videos";
 }
 
 export function isAudio(url) {
