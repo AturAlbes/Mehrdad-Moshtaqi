@@ -1,7 +1,7 @@
 /*
  * Mehrdad Moshtaqi Website
  * Media Source
- * Version: 1.0.0
+ * Version: 1.1.0
  *
  * Provides a standardized media source structure used by all specialized
  * media engines. Handles source construction, validation, format selection,
@@ -14,7 +14,7 @@
  * - Format lookup by name, support check, and full list access.
  * - Version index extraction from versioned file names.
  * - Safe error reporting for invalid inputs.
- * - Support for all media types (image, video, music, sounds).
+ * - Support for all media types (images, videos, music, sounds).
  */
 
 import { APP_CONFIG } from "../../config/app-config.js";
@@ -22,7 +22,6 @@ import { reportError } from "../../core/error-handler.js";
 import {
   isValidSeason,
   isValidTheme,
-  isValidMediaType,
   isNonEmptyString,
   isArray,
   isObject,
@@ -30,7 +29,7 @@ import {
 
 const ERROR_SOURCE = "media-source";
 
-const VALID_TYPES = ["image", "video", "music", "sounds"];
+const VALID_TYPES = ["images", "videos", "music", "sounds"];
 
 function isSupportedType(type) {
   return VALID_TYPES.includes(type);
