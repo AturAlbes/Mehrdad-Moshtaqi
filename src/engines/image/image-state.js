@@ -1,325 +1,245 @@
 /*
  * Mehrdad Moshtaqi Website
- * Image State Manager
- * Version: 1.0.1
+ * Image State
+ * Version: 1.0.0
  *
- * Responsibilities:
- * - Track image loading states.
- * - Store image metadata and errors.
- * - Notify subscribers about state changes.
- * - Provide immutable state snapshots.
- * - Support reset and lifecycle cleanup.
+ * Manages per-request loading state for images including request identity,
+ * lifecycle status, and stale request protection.
+ *
+ * Features:
+ * - Unique request ID generation per image load.
+ * - Per-slot current request tracking.
+ * - Lifecycle status (idle, loading, loaded, error).
+ * - Stale request protection via isCurrent and invalidate.
+ * - State lookup by request ID or slot name.
+ * - Safe removal and global clear.
+ * - Event Bus integration with image:state:change event.
+ * - No persistent storage (in-memory only, page-scoped).
+ * - Safe null returns for invalid or missing requests.
  */
 
-const VALID_STATUSES = new Set([
-  "idle",
-  "loading",
-  "loaded",
-  "error",
-  "aborted"
-]);
+import { publish } from "../../core/event-bus.js";
+import { reportError } from "../../core/error-handler.js";
+import { now } from "../../utilities/date-utils.js";
 
-const isNonEmptyString = (value) =>
-  typeof value === "string" && value.trim().length > 0;
+const ERROR_SOURCE = "image-state";
+const STATE_CHANGE_EVENT = "image:state:change";
 
-const normalizeError = (error) => {
-  if (error instanceof Error) {
-    return Object.freeze({
-      name: error.name,
-      message: error.message
-    });
-  }
+const VALID_STATUSES = ["idle", "loading", "loaded", "error"];
 
-  if (
-    error !== null &&
-    typeof error === "object" &&
-    typeof error.message === "string"
-  ) {
-    return Object.freeze({
-      name:
-        typeof error.name === "string"
-          ? error.name
-          : "ImageLoadError",
-      message: error.message
-    });
-  }
+const requests = new Map();
+const currentBySlot = new Map();
+let requestCounter = { value: 0 };
 
-  const message =
-    error === null || error === undefined
-      ? "Image loading failed."
-      : String(error);
-
-  return Object.freeze({
-    name: "ImageLoadError",
-    message: message || "Image loading failed."
-  });
-};
-
-const createRecord = (id, values = {}) =>
-  Object.freeze({
-    id,
-    status: values.status || "idle",
-    src: values.src || null,
-    currentSrc: values.currentSrc || null,
-    width: values.width || 0,
-    height: values.height || 0,
-    naturalWidth: values.naturalWidth || 0,
-    naturalHeight: values.naturalHeight || 0,
-    error: values.error || null,
-    updatedAt: values.updatedAt || Date.now()
-  });
-
-export class ImageState {
-  #records = new Map();
-  #listeners = new Set();
-  #destroyed = false;
-
-  constructor(options = {}) {
-    if (
-      options === null ||
-      typeof options !== "object" ||
-      Array.isArray(options)
-    ) {
-      throw new TypeError("ImageState options must be an object.");
-    }
-
-    this.clock =
-      typeof options.clock === "function"
-        ? options.clock
-        : Date.now;
-  }
-
-  #assertActive() {
-    if (this.#destroyed) {
-      throw new Error("ImageState has been destroyed.");
-    }
-  }
-
-  #notify(record, previous) {
-    for (const listener of [...this.#listeners]) {
-      if (!this.#listeners.has(listener)) {
-        continue;
-      }
-
-      try {
-        listener(record, previous);
-      } catch {
-        // A subscriber must not interrupt state updates.
-      }
-    }
-  }
-
-  #update(id, changes) {
-    this.#assertActive();
-
-    if (!isNonEmptyString(id)) {
-      throw new TypeError("Image ID must be a non-empty string.");
-    }
-
-    const key = id.trim();
-    const previous = this.#records.get(key) || null;
-
-    const next = createRecord(key, {
-      ...(previous || {}),
-      ...changes,
-      updatedAt: this.clock()
-    });
-
-    this.#records.set(key, next);
-    this.#notify(next, previous);
-
-    return next;
-  }
-
-  register(id, src = null) {
-    this.#assertActive();
-
-    if (!isNonEmptyString(id)) {
-      throw new TypeError("Image ID must be a non-empty string.");
-    }
-
-    const key = id.trim();
-    const existing = this.#records.get(key);
-
-    if (existing) {
-      if (src !== null && src !== existing.src) {
-        return this.#update(key, {
-          src,
-          status: "idle",
-          currentSrc: null,
-          width: 0,
-          height: 0,
-          naturalWidth: 0,
-          naturalHeight: 0,
-          error: null
-        });
-      }
-
-      return existing;
-    }
-
-    return this.#update(key, {
-      src,
-      status: "idle"
-    });
-  }
-
-  setLoading(id, src = null) {
-    const previous = this.get(id);
-
-    return this.#update(id, {
-      status: "loading",
-      src:
-        src !== null
-          ? src
-          : (previous?.src ?? null),
-      currentSrc: null,
-      width: 0,
-      height: 0,
-      naturalWidth: 0,
-      naturalHeight: 0,
-      error: null
-    });
-  }
-
-  setLoaded(id, image, src = null) {
-    if (!image || typeof image !== "object") {
-      throw new TypeError("A loaded image element is required.");
-    }
-
-    return this.#update(id, {
-      status: "loaded",
-      src,
-      currentSrc: image.currentSrc || image.src || src,
-      width: image.width || 0,
-      height: image.height || 0,
-      naturalWidth: image.naturalWidth || 0,
-      naturalHeight: image.naturalHeight || 0,
-      error: null
-    });
-  }
-
-  setError(id, error, src = null) {
-    return this.#update(id, {
-      status: "error",
-      src,
-      error: normalizeError(error)
-    });
-  }
-
-  setAborted(id, src = null) {
-    return this.#update(id, {
-      status: "aborted",
-      src,
-      error: null
-    });
-  }
-
-  get(id) {
-    this.#assertActive();
-
-    if (!isNonEmptyString(id)) {
-      return null;
-    }
-
-    return this.#records.get(id.trim()) || null;
-  }
-
-  has(id) {
-    return this.get(id) !== null;
-  }
-
-  getAll() {
-    this.#assertActive();
-
-    return Object.freeze(
-      [...this.#records.values()]
-    );
-  }
-
-  getByStatus(status) {
-    this.#assertActive();
-
-    if (!VALID_STATUSES.has(status)) {
-      throw new TypeError("Invalid image status.");
-    }
-
-    return Object.freeze(
-      [...this.#records.values()].filter(
-        (record) => record.status === status
-      )
-    );
-  }
-
-  remove(id) {
-    this.#assertActive();
-
-    if (!isNonEmptyString(id)) {
-      return false;
-    }
-
-    const key = id.trim();
-    const previous = this.#records.get(key);
-
-    if (!previous) {
-      return false;
-    }
-
-    this.#records.delete(key);
-    this.#notify(null, previous);
-
-    return true;
-  }
-
-  reset() {
-    this.#assertActive();
-
-    const previous = [...this.#records.values()];
-    this.#records.clear();
-
-    for (const record of previous) {
-      this.#notify(null, record);
-    }
-
-    return previous.length;
-  }
-
-  subscribe(listener) {
-    this.#assertActive();
-
-    if (typeof listener !== "function") {
-      throw new TypeError("Subscriber must be a function.");
-    }
-
-    this.#listeners.add(listener);
-
-    return () => {
-      this.#listeners.delete(listener);
-    };
-  }
-
-  get size() {
-    this.#assertActive();
-    return this.#records.size;
-  }
-
-  get destroyed() {
-    return this.#destroyed;
-  }
-
-  destroy() {
-    if (this.#destroyed) {
-      return;
-    }
-
-    this.#records.clear();
-    this.#listeners.clear();
-    this.#destroyed = true;
-  }
+function createRequestId() {
+  requestCounter.value += 1;
+  return `img_req_${requestCounter.value}`;
 }
 
-export function createImageState(options = {}) {
-  return new ImageState(options);
+function isValidRequestId(requestId) {
+  return typeof requestId === "string" && requestId.length > 0;
 }
 
-export default createImageState;
+function isValidStatus(status) {
+  return VALID_STATUSES.includes(status);
+}
+
+function isValidSlot(slot) {
+  return typeof slot === "string" && slot.length > 0;
+}
+
+function reportStateError(message, code, details) {
+  reportError({
+    level: "system",
+    source: ERROR_SOURCE,
+    message,
+    code,
+    details,
+  });
+}
+
+function publishChange(entry, extra) {
+  publish(STATE_CHANGE_EVENT, {
+    requestId: entry.requestId,
+    slot: entry.slot,
+    status: entry.status,
+    timestamp: entry.timestamp,
+    ...extra,
+  });
+}
+
+export function createRequest(source, slot) {
+  if (!isValidSlot(slot)) {
+    reportStateError(
+      "createRequest called with invalid slot",
+      "IMAGE_STATE_INVALID_SLOT",
+      { slot }
+    );
+    return null;
+  }
+
+  const previousRequestId = currentBySlot.get(slot);
+  if (previousRequestId) {
+    invalidate(previousRequestId);
+  }
+
+  const requestId = createRequestId();
+
+  const entry = {
+    requestId,
+    slot,
+    source: source || null,
+    status: "idle",
+    selectedFormat: source && source.preferredFormat ? source.preferredFormat : null,
+    naturalWidth: 0,
+    naturalHeight: 0,
+    error: null,
+    fallback: null,
+    timestamp: Math.floor(now().getTime() / 1000),
+    active: true,
+  };
+
+  requests.set(requestId, entry);
+  currentBySlot.set(slot, requestId);
+
+  return entry;
+}
+
+export function updateStatus(requestId, status, extra) {
+  if (!isValidRequestId(requestId)) {
+    return null;
+  }
+
+  if (!isValidStatus(status)) {
+    reportStateError(
+      `Invalid status: ${status}`,
+      "IMAGE_STATE_INVALID_STATUS",
+      { requestId, status }
+    );
+    return null;
+  }
+
+  const entry = requests.get(requestId);
+  if (!entry) {
+    return null;
+  }
+
+  if (!entry.active) {
+    return null;
+  }
+
+  entry.status = status;
+
+  if (extra && typeof extra === "object") {
+    if (typeof extra.selectedFormat === "string") {
+      entry.selectedFormat = extra.selectedFormat;
+    }
+    if (typeof extra.naturalWidth === "number") {
+      entry.naturalWidth = extra.naturalWidth;
+    }
+    if (typeof extra.naturalHeight === "number") {
+      entry.naturalHeight = extra.naturalHeight;
+    }
+    if ("error" in extra) {
+      entry.error = extra.error;
+    }
+    if ("fallback" in extra) {
+      entry.fallback = extra.fallback;
+    }
+  }
+
+  publishChange(entry, extra);
+
+  return entry;
+}
+
+export function getState(requestId) {
+  if (!isValidRequestId(requestId)) {
+    return null;
+  }
+  return requests.get(requestId) || null;
+}
+
+export function getStateBySlot(slot) {
+  if (!isValidSlot(slot)) {
+    return null;
+  }
+  const requestId = currentBySlot.get(slot);
+  if (!requestId) {
+    return null;
+  }
+  return requests.get(requestId) || null;
+}
+
+export function isCurrent(requestId) {
+  if (!isValidRequestId(requestId)) {
+    return false;
+  }
+  const entry = requests.get(requestId);
+  if (!entry) {
+    return false;
+  }
+  return entry.active === true;
+}
+
+export function invalidate(requestId) {
+  if (!isValidRequestId(requestId)) {
+    return false;
+  }
+  const entry = requests.get(requestId);
+  if (!entry) {
+    return false;
+  }
+  if (!entry.active) {
+    return false;
+  }
+
+  entry.active = false;
+
+  const currentId = currentBySlot.get(entry.slot);
+  if (currentId === requestId) {
+    currentBySlot.delete(entry.slot);
+  }
+
+  return true;
+}
+
+export function remove(requestId) {
+  if (!isValidRequestId(requestId)) {
+    return false;
+  }
+  const entry = requests.get(requestId);
+  if (!entry) {
+    return false;
+  }
+
+  const currentId = currentBySlot.get(entry.slot);
+  if (currentId === requestId) {
+    currentBySlot.delete(entry.slot);
+  }
+
+  entry.active = false;
+  requests.delete(requestId);
+
+  return true;
+}
+
+export function clear() {
+  for (const entry of requests.values()) {
+    entry.active = false;
+  }
+  requests.clear();
+  currentBySlot.clear();
+}
+
+export function getAllStates() {
+  return Array.from(requests.values());
+}
+
+export function getCount() {
+  return requests.size;
+}
+
+export function getValidStatuses() {
+  return VALID_STATUSES.slice();
+}
