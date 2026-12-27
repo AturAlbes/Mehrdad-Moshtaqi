@@ -1,342 +1,183 @@
-
 /*
  * Mehrdad Moshtaqi Website
  * Image Loader
- * Version: 1.0.2
+ * Version: 1.0.0
  *
- * Responsibilities:
- * - Create and load image elements.
- * - Support asynchronous image loading.
- * - Support cancellation through AbortSignal.
- * - Apply loading and decoding options.
- * - Track active loading operations.
- * - Release image resources safely.
+ * Provides image format detection, loading strategy selection, preload link
+ * construction, and fallback resolution. Does not load images and does not
+ * manipulate the DOM. Component is responsible for actual loading and display.
+ *
+ * Features:
+ * - Browser format support detection via data URI probes.
+ * - Supported format list resolution from source formats.
+ * - Best format selection based on browser support and source priority.
+ * - Loading strategy resolution (eager vs lazy) per slot.
+ * - Preload link descriptor construction for hero images.
+ * - Fallback URL resolution based on format support.
+ * - Safe null returns for invalid inputs and missing support.
+ * - No image loading and no DOM manipulation.
  */
 
-import {
-  createMediaSource
-} from "../media/media-source.js";
+import { APP_CONFIG } from "../../config/app-config.js";
+import { reportError } from "../../core/error-handler.js";
+import { isObject, isNonEmptyString, isArray } from "../../utilities/validation-utils.js";
 
-const isObject = (value) =>
-  value !== null &&
-  typeof value === "object" &&
-  !Array.isArray(value);
+const ERROR_SOURCE = "image-loader";
 
-const isNonEmptyString = (value) =>
-  typeof value === "string" && value.trim().length > 0;
-
-const createAbortError = () => {
-  if (typeof DOMException === "function") {
-    return new DOMException(
-      "Image loading was aborted.",
-      "AbortError"
-    );
-  }
-
-  const error = new Error("Image loading was aborted.");
-  error.name = "AbortError";
-  return error;
+const SUPPORT_PROBES = {
+  avif: "data:image/avif;base64,AAAAIGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZk1BMUIAAADybWV0YQAAAAAAAAAoaGRscgAAAAAAAAAAcGljdAAAAAAAAAAAAAAAAGxpYmF2aWYAAAAADnBpdG0AAAAAAAEAAAAeaWxvYwAAAABEAAABAAEAAAABAAABGgAAAB0AAAAoaWluZgAAAAAAAQAAABppbmZlAgAAAAABAABhdjAxQ29sb3IAAAAAamlwcnAAAABLaXBjbwAAABRpc3BlAAAAAAAAAAIAAAACAAAAEHBpeGkAAAAAAwgICAAAAAxhdjFDgQAMAAAAABNjb2xybmNseAACAAIAAYAAAAAXaXBtYQAAAAAAAAABAAEEAQKDBAAAACVtZGF0EgAKCBgABogQEDQgMgkQAAAAB8dSLfI=",
+  webp: "data:image/webp;base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=",
 };
 
-export class ImageLoader {
-  #source;
-  #operations = new Map();
-  #nextId = 0;
-  #destroyed = false;
+const supportCache = new Map();
+const supportedListCache = null;
 
-  constructor(options = {}) {
-    if (!isObject(options)) {
-      throw new TypeError("ImageLoader options must be an object.");
-    }
+const EAGER_SLOTS = ["hero"];
 
-    this.#source = options.mediaSource || createMediaSource(
-      options.sourceOptions || {}
-    );
+function isValidFormat(format) {
+  return typeof format === "string" && format.length > 0;
+}
 
-    if (
-      !this.#source ||
-      typeof this.#source.createImage !== "function" ||
-      typeof this.#source.release !== "function"
-    ) {
-      throw new TypeError(
-        "ImageLoader requires a valid MediaSource instance."
-      );
-    }
+function reportLoaderError(message, code, details) {
+  reportError({
+    level: "system",
+    source: ERROR_SOURCE,
+    message,
+    code,
+    details,
+  });
+}
 
-    this.ownsMediaSource = !options.mediaSource;
-  }
-
-  #assertActive() {
-    if (this.#destroyed) {
-      throw new Error("ImageLoader has been destroyed.");
-    }
-  }
-
-  #removeOperation(id) {
-    this.#operations.delete(id);
-  }
-
-  load(src, options = {}) {
-    if (this.#destroyed) {
-      return Promise.reject(
-        new Error("ImageLoader has been destroyed.")
-      );
-    }
-
-    if (!isNonEmptyString(src)) {
-      return Promise.reject(
-        new TypeError("Image source must be a non-empty string.")
-      );
-    }
-
-    if (!isObject(options)) {
-      return Promise.reject(
-        new TypeError("Image loading options must be an object.")
-      );
-    }
-
-    if (typeof document === "undefined") {
-      return Promise.reject(
-        new Error("Image loading requires a browser environment.")
-      );
-    }
-
-    const signal = options.signal || null;
-
-    if (
-      signal !== null &&
-      (
-        typeof signal !== "object" ||
-        typeof signal.addEventListener !== "function" ||
-        typeof signal.removeEventListener !== "function" ||
-        typeof signal.aborted !== "boolean"
-      )
-    ) {
-      return Promise.reject(
-        new TypeError("signal must be an AbortSignal.")
-      );
-    }
-
-    if (signal?.aborted) {
-      return Promise.reject(createAbortError());
-    }
-
-    const operationId = ++this.#nextId;
-
-    let image;
-
-    try {
-      image = this.#source.createImage(src, {
-        alt: options.alt ?? "",
-        width: options.width,
-        height: options.height,
-        loading: options.loading || "eager",
-        decoding: options.decoding || "async",
-        fetchPriority: options.fetchPriority,
-        crossOrigin: options.crossOrigin,
-        referrerPolicy: options.referrerPolicy,
-        deferSrc: true
-      });
-
-      if (options.sizes) {
-        image.sizes = String(options.sizes);
-      }
-
-      if (options.srcset) {
-        image.srcset = String(options.srcset);
-      }
-
-      if (options.className) {
-        image.className = String(options.className);
-      }
-
-      if (options.draggable !== undefined) {
-        image.draggable = options.draggable === true;
-      }
-    } catch (error) {
-      return Promise.reject(error);
-    }
-
-    return new Promise((resolve, reject) => {
-      let settled = false;
-
-      const cleanup = () => {
-        image.removeEventListener("load", onLoad);
-        image.removeEventListener("error", onError);
-
-        if (signal) {
-          signal.removeEventListener("abort", onAbort);
-        }
-
-        this.#removeOperation(operationId);
-      };
-
-      const release = () => {
-        try {
-          this.#source.release(image);
-        } catch {
-          image.removeAttribute("src");
-          image.removeAttribute("srcset");
-        }
-      };
-
-      const finish = (callback, value) => {
-        if (settled) {
-          return false;
-        }
-
-        settled = true;
-        cleanup();
-        callback(value);
-
-        return true;
-      };
-
-      const onLoad = () => {
-        if (!image.naturalWidth || !image.naturalHeight) {
-          const completed = finish(
-            reject,
-            new Error("The loaded image has invalid dimensions.")
-          );
-
-          if (completed) {
-            release();
-          }
-
-          return;
-        }
-
-        finish(resolve, image);
-      };
-
-      const onError = () => {
-        const completed = finish(
-          reject,
-          new Error(`Failed to load image: ${src}`)
-        );
-
-        if (completed) {
-          release();
-        }
-      };
-
-      const onAbort = () => {
-        const completed = finish(
-          reject,
-          createAbortError()
-        );
-
-        if (completed) {
-          release();
-        }
-      };
-
-      const operation = {
-        id: operationId,
-        image,
-        cancel: onAbort
-      };
-
-      this.#operations.set(operationId, operation);
-
-      image.addEventListener("load", onLoad, { once: true });
-      image.addEventListener("error", onError, { once: true });
-
-      if (signal) {
-        signal.addEventListener("abort", onAbort, { once: true });
-      }
-
-      try {
-        image.src = src;
-      } catch (error) {
-        const completed = finish(reject, error);
-
-        if (completed) {
-          release();
-        }
-
-        return;
-      }
-
-      if (image.complete) {
-        if (image.naturalWidth > 0) {
-          onLoad();
-        } else {
-          onError();
-        }
-      }
-    });
-  }
-
-  async decode(image) {
-    this.#assertActive();
-
-    if (
-      !image ||
-      typeof image.decode !== "function"
-    ) {
-      return image;
-    }
-
-    await image.decode();
-
-    return image;
-  }
-
-  cancelAll() {
-    this.#assertActive();
-
-    const operations = [...this.#operations.values()];
-
-    for (const operation of operations) {
-      operation.cancel();
-    }
-
-    return operations.length;
-  }
-
-  release(image) {
-    this.#assertActive();
-
-    if (!image) {
-      return false;
-    }
-
-    return this.#source.release(image);
-  }
-
-  get activeCount() {
-    this.#assertActive();
-
-    return this.#operations.size;
-  }
-
-  get destroyed() {
-    return this.#destroyed;
-  }
-
-  destroy() {
-    if (this.#destroyed) {
+function probeFormatSupport(format) {
+  return new Promise((resolve) => {
+    if (!isValidFormat(format)) {
+      resolve(false);
       return;
     }
 
-    for (const operation of [...this.#operations.values()]) {
-      operation.cancel();
+    const probe = SUPPORT_PROBES[format];
+    if (!probe) {
+      resolve(true);
+      return;
     }
 
-    this.#operations.clear();
+    const img = new Image();
+    img.onload = () => resolve(true);
+    img.onerror = () => resolve(false);
+    img.src = probe;
+  });
+}
 
-    if (this.ownsMediaSource) {
-      this.#source.destroy();
-    }
-
-    this.#destroyed = true;
+export async function checkFormatSupport(format) {
+  if (!isValidFormat(format)) {
+    return false;
   }
+
+  if (supportCache.has(format)) {
+    return supportCache.get(format);
+  }
+
+  const supported = await probeFormatSupport(format);
+  supportCache.set(format, supported);
+  return supported;
 }
 
-export function createImageLoader(options = {}) {
-  return new ImageLoader(options);
+export async function getSupportedFormats(source) {
+  if (!isObject(source) || !isArray(source.formats) || source.formats.length === 0) {
+    return [];
+  }
+
+  const supported = [];
+
+  for (const entry of source.formats) {
+    if (!isObject(entry) || !isNonEmptyString(entry.format)) {
+      continue;
+    }
+    const ok = await checkFormatSupport(entry.format);
+    if (ok) {
+      supported.push(entry);
+    }
+  }
+
+  return supported;
 }
 
-export default createImageLoader;
+export async function getBestFormat(source) {
+  const supported = await getSupportedFormats(source);
+  if (supported.length === 0) {
+    return null;
+  }
 
+  const preferred = source.preferredFormat;
+  if (preferred) {
+    const preferredEntry = supported.find((entry) => entry.format === preferred);
+    if (preferredEntry) {
+      return preferredEntry;
+    }
+  }
+
+  return supported[0];
+}
+
+export function getLoadingStrategy(slotName) {
+  if (!isNonEmptyString(slotName)) {
+    return "lazy";
+  }
+  if (EAGER_SLOTS.includes(slotName)) {
+    return "eager";
+  }
+  return "lazy";
+}
+
+export function getFetchPriority(slotName) {
+  if (!isNonEmptyString(slotName)) {
+    return "auto";
+  }
+  if (EAGER_SLOTS.includes(slotName)) {
+    return "high";
+  }
+  return "auto";
+}
+
+export async function getFallbackEntry(source) {
+  if (!isObject(source) || !isArray(source.formats) || source.formats.length === 0) {
+    return null;
+  }
+
+  const supported = await getSupportedFormats(source);
+  if (supported.length === 0) {
+    return null;
+  }
+
+  return supported[supported.length - 1];
+}
+
+export async function buildPreloadDescriptor(source, slotName) {
+  if (!isObject(source)) {
+    return null;
+  }
+
+  if (getLoadingStrategy(slotName) !== "eager") {
+    return null;
+  }
+
+  const best = await getBestFormat(source);
+  if (!best) {
+    return null;
+  }
+
+  return {
+    href: best.url,
+    as: "image",
+    type: `image/${best.format}`,
+    fetchpriority: getFetchPriority(slotName),
+  };
+}
+
+export function getConfiguredImageFormats() {
+  return APP_CONFIG.media.images.formats.slice();
+}
+
+export function clearSupportCache() {
+  supportCache.clear();
+}
