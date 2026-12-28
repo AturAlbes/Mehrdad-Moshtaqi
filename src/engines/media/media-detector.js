@@ -1,11 +1,11 @@
 /*
  * Mehrdad Moshtaqi Website
  * Media Detector
- * Version: 1.1.0
+ * Version: 1.2.0
  *
  * Detects media type and format from URLs using path-based and
  * extension-based detection. Supports all media types defined
- * in the application configuration.
+ * in the application configuration. Uses /public/media/ path prefix.
  *
  * Features:
  * - Media type detection from URL path (most reliable).
@@ -21,10 +21,10 @@
 import { APP_CONFIG } from "../../config/app-config.js";
 
 const PATH_TYPE_MAP = [
-  { segment: "/media/images/", type: "images" },
-  { segment: "/media/videos/", type: "videos" },
-  { segment: "/media/music/", type: "music" },
-  { segment: "/media/sounds/", type: "sounds" },
+  { segment: "/public/media/images/", type: "images" },
+  { segment: "/public/media/videos/", type: "videos" },
+  { segment: "/public/media/music/", type: "music" },
+  { segment: "/public/media/sounds/", type: "sounds" },
 ];
 
 const IMAGE_EXTRAS = ["gif", "svg"];
