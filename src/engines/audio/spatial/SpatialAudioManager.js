@@ -135,12 +135,14 @@ export class SpatialAudioManager {
 
       filter.type = "lowpass";
 
+      // Filter sits before the output, so reverb hears the muffled sound too.
+      const tail = track.spatialNode || track.panNode || track.occlusionGain;
       try {
-        track.output.disconnect(track.busNode);
+        tail.disconnect(track.output);
       } catch {}
 
-      track.output.connect(filter);
-      filter.connect(track.busNode);
+      tail.connect(filter);
+      filter.connect(track.output);
 
       track.occlusionFilter = filter;
     }
