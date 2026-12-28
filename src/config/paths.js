@@ -1,9 +1,10 @@
 /*
  * Mehrdad Moshtaqi Website
  * Paths Configuration
- * Version: 1.0.0
+ * Version: 1.1.0
  *
  * Provides centralized path definitions and path builders for the application.
+ * Independent of hosting platform - uses /public/ prefix directly.
  *
  * Features:
  * - Root directory constants for content, media, fonts, brand, icons.
@@ -15,14 +16,15 @@
  * - Icon path builder.
  * - Font path builder.
  * - Root-relative paths for consistent routing across pages.
+ * - Platform-independent (no host-specific redirects required).
  */
 
 export const ROOT = {
   content: "/content",
-  media: "/media",
-  fonts: "/fonts",
-  brand: "/brand",
-  icons: "/icons",
+  media: "/public/media",
+  fonts: "/public/fonts",
+  brand: "/public/brand",
+  icons: "/public/icons",
 };
 
 export const CONTENT = {
