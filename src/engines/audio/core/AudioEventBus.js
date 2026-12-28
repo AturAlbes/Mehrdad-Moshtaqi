@@ -35,7 +35,10 @@ export class AudioEventBus {
   emit(type, detail = {}) {
     const set = this.#listeners.get(type);
 
-    if (!set) return;
+    if (!set) {
+      if (type === "audio:error") console.warn("[audio]", detail.error ?? detail);
+      return;
+    }
 
     for (const item of [...set]) {
       try {
