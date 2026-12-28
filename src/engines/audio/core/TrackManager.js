@@ -11,7 +11,8 @@ export class TrackManager {
     ducking,
     limiter,
     events,
-    canPlay = () => true
+    canPlay = () => true,
+    getScene = () => null
   }) {
     Object.assign(this, {
       context,
@@ -20,7 +21,8 @@ export class TrackManager {
       ducking,
       limiter,
       events,
-      canPlay
+      canPlay,
+      getScene
     });
 
     this.tracks = new Map();
@@ -44,14 +46,19 @@ export class TrackManager {
       );
     }
 
-    this.stop(id, 0, "replaced");
+    // The old sound keeps playing until the new one is ready.
     this.cancelPending(id);
+    const sceneId = options.sceneId === undefined ? this.getScene() : options.sceneId;
+    options = { ...options, id, sceneId };
+
+    // Before the first tap the browser is silent: drop one-shots so they never pile up.
+    if (!options.loop && this.context.state !== "running") return null;
 
     const controller = new AbortController();
 
     const token = {
       controller,
-      sceneId: options.sceneId ?? null
+      sceneId
     };
 
     this.pending.set(id, token);
@@ -93,15 +100,6 @@ export class TrackManager {
   #start(id, buffer, options) {
     const busName = options.bus || "sfx";
 
-    if (
-      options.stereoWidth != null &&
-      buffer.numberOfChannels < 2
-    ) {
-      throw new Error(
-        "Stereo width requires stereo audio."
-      );
-    }
-
     const busNode = this.mixer.getBus(busName);
 
     let source = null;
@@ -113,6 +111,10 @@ export class TrackManager {
     let widthProcessor = null;
     let voiceId = null;
     let track = null;
+
+    const old = this.tracks.get(id);
+    if (old) this.#retire(old, options.replaceFade ?? 0.05);
+    const key = `${id}#${++this.serial}`;
 
     const cleanupNodes = () => {
       disconnect(source);
@@ -210,7 +212,7 @@ export class TrackManager {
         tail = panNode;
       }
 
-      if (options.stereoWidth != null) {
+      if (options.stereoWidth != null && buffer.numberOfChannels >= 2) {
         widthProcessor = new StereoWidthProcessor(
           this.context,
           gain,
@@ -227,12 +229,12 @@ export class TrackManager {
       output.connect(busNode);
 
       voiceId = this.limiter.acquire({
-        id,
+        id: key,
         priority: options.priority ?? 0,
         interruptible: options.interruptible !== false,
 
         onSteal: () => {
-          this.stop(id, 0, "voice-stolen");
+          if (this.tracks.get(id) === track) this.stop(id, 0, "voice-stolen");
         }
       });
 
@@ -270,6 +272,7 @@ export class TrackManager {
 
         loop: source.loop,
         duckRelease: null,
+        key,
 
         onEnded: options.onEnded,
         stopReason: "ended"
@@ -279,7 +282,7 @@ export class TrackManager {
 
       if (options.duckOthers) {
         track.duckRelease = this.ducking.duck(
-          id,
+          key,
           typeof options.duckOthers === "object"
             ? options.duckOthers
             : {}
@@ -357,7 +360,7 @@ export class TrackManager {
 
     if (!track) return false;
 
-    if (track.state === "stopping") {
+    if (track.state === "stopping" && Number(fade) > 0) {
       return true;
     }
 
@@ -400,7 +403,21 @@ export class TrackManager {
     return true;
   }
 
-  #finalize(id, track, reason) {
+  // Releases a replaced track at once while its audio fades out on its own.
+  #retire(track, fade) {
+    const source = track.source;
+    const seconds = this.context.state === "running" ? Math.max(0, Number(fade) || 0) : 0;
+    const nodes = [source, track.gain, track.occlusionGain, track.occlusionFilter,
+      track.output, track.spatialNode, track.panNode, track.widthProcessor];
+
+    this.#finalize(track.id, track, "replaced", false);
+    ramp(track.gain.gain, 0, this.context, seconds);
+    const cleanup = () => nodes.forEach(node => { try { node?.disconnect(); } catch {} });
+    source.onended = cleanup;
+    try { source.stop(this.context.currentTime + seconds + 0.02); } catch { cleanup(); }
+  }
+
+  #finalize(id, track, reason, release = true) {
     if (this.tracks.get(id) !== track) return;
 
     this.tracks.delete(id);
@@ -410,15 +427,17 @@ export class TrackManager {
       track.source.onended = null;
     } catch {}
 
-    disconnect(track.source);
-    disconnect(track.gain);
-    disconnect(track.occlusionGain);
-    disconnect(track.occlusionFilter);
-    disconnect(track.output);
-    disconnect(track.spatialNode);
-    disconnect(track.panNode);
+    if (release) {
+      disconnect(track.source);
+      disconnect(track.gain);
+      disconnect(track.occlusionGain);
+      disconnect(track.occlusionFilter);
+      disconnect(track.output);
+      disconnect(track.spatialNode);
+      disconnect(track.panNode);
 
-    track.widthProcessor?.disconnect();
+      track.widthProcessor?.disconnect();
+    }
 
     this.limiter.release(track.voiceId);
     track.duckRelease?.();
