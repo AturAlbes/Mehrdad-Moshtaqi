@@ -5,7 +5,7 @@ import { resolveAssetUrl } from "../core/utils.js";
 export class AudioBufferCache {
   constructor(context, {
     maxEntries = 24,
-    maxBytes = 64 * 1024 * 1024,
+    maxBytes = 192 * 1024 * 1024,
     baseUrl = "",
     fetchImpl = globalThis.fetch?.bind(globalThis)
   } = {}) {
