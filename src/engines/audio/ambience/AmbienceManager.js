@@ -1,52 +1,59 @@
-
-
 export class AmbienceManager {
-  constructor(trackManager, events) {
+  constructor(trackManager) {
     this.tracks = trackManager;
-    this.events = events;
+    this.desired = new Map(); // looping layers that should be audible
     this.ids = new Set();
-
-    this.unsubscribe = events.on(
-      "track:ended",
-      ({ id }) => this.ids.delete(id)
-    );
   }
 
   async play(options = {}) {
-    const id =
-      options.id ||
-      `ambience:${options.key || Date.now()}`;
+    // A stable id means the same sound is never layered twice by accident.
+    const id = options.id || `ambience:${options.key || options.src}`;
+    const sceneId = options.sceneId === undefined ? this.tracks.getScene() : options.sceneId;
+    const request = { priority: 5, ...options, id, sceneId, bus: "ambience", loop: options.loop !== false };
 
-    const track = await this.tracks.play({
-      ...options,
-      id,
-      bus: "ambience",
-      loop: options.loop !== false
-    });
+    if (request.loop) this.desired.set(id, request);
+    if (!this.tracks.canPlay()) return null;
 
-    this.ids.add(id);
+    const current = this.tracks.get(id);
+    if (current && current.state === "playing" && current.src === options.src && request.loop) {
+      current.sceneId = sceneId;
+      return current;
+    }
 
-    return track;
+    try {
+      const track = await this.tracks.play(request);
+      if (track) this.ids.add(id);
+      return track;
+    } catch (error) {
+      if (error?.name === "AbortError") return null;
+      if (this.desired.get(id) === request) this.desired.delete(id);
+      throw error;
+    }
+  }
+
+  async restore() {
+    await Promise.all([...this.desired.values()].map(request =>
+      this.play(request).catch(error =>
+        this.tracks.events.emit("audio:error", { error, id: request.id }))));
   }
 
   stop(id, fade = 0.4) {
+    this.desired.delete(id);
     this.ids.delete(id);
+    return this.tracks.stop(id, fade, "ambience-stop");
+  }
 
-    return this.tracks.stop(
-      id,
-      fade,
-      "ambience-stop"
-    );
+  stopScene(sceneId, fade = 0.4) {
+    for (const [id, request] of [...this.desired]) {
+      if (request.sceneId === sceneId) this.stop(id, fade);
+    }
   }
 
   stopAll(fade = 0.4) {
-    for (const id of [...this.ids]) {
-      this.stop(id, fade);
-    }
+    for (const id of new Set([...this.ids, ...this.desired.keys()])) this.stop(id, fade);
   }
 
   destroy() {
     this.stopAll(0);
-    this.unsubscribe?.();
   }
 }
