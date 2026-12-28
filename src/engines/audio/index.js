@@ -34,11 +34,12 @@ export function createMehrdadAudioEngine(options = {}) {
   let enableOperation = 0;
 
   const ensure = () => {
+    // Managers still need access while destroy() is cleaning up.
+    if (initialized) return;
+
     if (destroying) {
       throw new Error("Audio engine is being destroyed.");
     }
-
-    if (initialized) return;
 
     context = contextManager.initialize();
 
@@ -53,7 +54,7 @@ export function createMehrdadAudioEngine(options = {}) {
 
     cache = new AudioBufferCache(context, {
       maxEntries: options.maxCacheEntries ?? 24,
-      maxBytes: options.maxCacheBytes ?? 64 * 1024 * 1024,
+      maxBytes: options.maxCacheBytes ?? 192 * 1024 * 1024,
       baseUrl: options.assetBaseUrl ?? ""
     });
 
@@ -70,16 +71,49 @@ export function createMehrdadAudioEngine(options = {}) {
       ducking,
       limiter,
       events,
-      canPlay: () => enabled && !destroying
+      canPlay: () => enabled && !destroying,
+      getScene: () => managers?.scenes.current.sceneId ?? null
     });
 
-    reverb = new AudioReverb(context, mixer.master);
+    reverb = new AudioReverb(context, mixer);
 
     events.on("track:ended", ({ id }) => {
       reverb?.detach(id);
     });
 
     initialized = true;
+    watchPage();
+  };
+
+  // Tabs, locked phones and phone calls.
+  let unwatch = null;
+  const watchPage = () => {
+    const doc = globalThis.document;
+    if (!doc?.addEventListener) return;
+
+    let hiddenByUs = false;
+    const wake = () => {
+      if (enabled && contextManager.unlocked && !doc.hidden && context?.state !== "running") {
+        contextManager.resume().catch(error => events.emit("audio:error", { error }));
+      }
+    };
+    const visibility = () => {
+      if (doc.hidden && options.pauseWhenHidden !== false) {
+        hiddenByUs = true;
+        contextManager.suspend().catch(() => {});
+      } else if (!doc.hidden && hiddenByUs) {
+        hiddenByUs = false;
+        wake();
+      }
+    };
+    const gestures = ["pointerdown", "touchend", "keydown"];
+
+    doc.addEventListener("visibilitychange", visibility);
+    gestures.forEach(type => doc.addEventListener(type, wake, true));
+    unwatch = () => {
+      doc.removeEventListener("visibilitychange", visibility);
+      gestures.forEach(type => doc.removeEventListener(type, wake, true));
+    };
   };
 
   const ensureManagers = () => {
@@ -89,7 +123,7 @@ export function createMehrdadAudioEngine(options = {}) {
 
     const spatial = new SpatialAudioManager(context, tracks);
     const music = new MusicManager(tracks);
-    const ambience = new AmbienceManager(tracks, events);
+    const ambience = new AmbienceManager(tracks);
     const scenes = new SceneAudioManager(engine);
 
     managers = {
@@ -105,7 +139,7 @@ export function createMehrdadAudioEngine(options = {}) {
   };
 
   const engine = {
-    version: "1.5.2",
+    version: "2.0.0",
     events,
 
     async unlock() {
@@ -116,6 +150,13 @@ export function createMehrdadAudioEngine(options = {}) {
     async resume() {
       ensure();
       return contextManager.resume();
+    },
+
+    // Load and decode a file early, so it starts instantly later.
+    async preload(src) {
+      ensure();
+      await cache.load(src);
+      return true;
     },
 
     async suspend() {
@@ -130,8 +171,9 @@ export function createMehrdadAudioEngine(options = {}) {
 
       if (!enabled && initialized) {
         if (managers) {
-          managers.ambienceScheduler.stopAll();
-          managers.npc.stopAll();
+          managers.ambienceScheduler.pause();
+          managers.npc.pause();
+          managers.music.pause();
         }
 
         tracks.stopAll(0.12, "audio-disabled");
@@ -151,6 +193,14 @@ export function createMehrdadAudioEngine(options = {}) {
         contextManager.unlocked
       ) {
         await contextManager.resume();
+      }
+
+      if (enabled && managers && operation === enableOperation) {
+        managers.ambienceScheduler.resume();
+        managers.npc.resume();
+        const report = error => events.emit("audio:error", { error });
+        managers.music.restore().catch(report);
+        managers.ambience.restore().catch(report);
       }
 
       events.emit("audio:enabled-changed", { enabled });
@@ -244,7 +294,7 @@ export function createMehrdadAudioEngine(options = {}) {
 
     getState() {
       return {
-        version: "1.5.2",
+        version: "2.0.0",
         initialized,
         enabled,
 
@@ -287,6 +337,8 @@ export function createMehrdadAudioEngine(options = {}) {
           managers.scenes.reset();
         }
 
+        unwatch?.();
+        unwatch = null;
         tracks?.dispose("engine-destroy");
 
         ducking?.clear();
