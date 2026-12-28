@@ -25,6 +25,12 @@ export class SceneAudioManager {
       throw new TypeError("sceneId is required.");
     }
 
+    // Entering the section you are already in changes nothing.
+    if (sceneId === this.current.sceneId) {
+      this.current.groupId = groupId;
+      return true;
+    }
+
     const generation = ++this.generation;
     const previous = { ...this.current };
 
@@ -82,6 +88,11 @@ export class SceneAudioManager {
 
       // Always stop pending tracks too, even if no active
       // track existed when the transition began.
+      this.current = { sceneId, groupId };
+      this.engine.music.stopScene(previous.sceneId, fadeOut);
+      this.engine.ambience.stopScene(previous.sceneId, fadeOut);
+      this.engine.ambienceScheduler.stopScene(previous.sceneId);
+      this.engine.npc.stopScene(previous.sceneId);
       this.engine.trackManager.stopScene(
         previous.sceneId,
         fadeOut,
