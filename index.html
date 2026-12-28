@@ -1,1 +1,110 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 
+  <title>For Mehrdad Moshtaqi</title>
+  <meta name="description" content="A Digital place for Him">
+
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+
+  <meta property="og:title" content="For Mehrdad Moshtaqi">
+  <meta property="og:description" content="A Digital place for Him">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://mehrdadmoshtaqi.pages.dev">
+  <meta property="og:image" content="/public/brand/logos/logo-primary.png">
+
+  <link rel="icon" href="/public/brand/logos/logo-icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/public/brand/logos/logo-primary.png">
+
+  <style>
+    *, *::before, *::after {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    html {
+      -webkit-text-size-adjust: 100%;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+
+    body {
+      min-height: 100vh;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      line-height: 1.5;
+      color: #1a1a1a;
+      background: #ffffff;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      body {
+        color: #f0f0f0;
+        background: #000000;
+      }
+    }
+
+    #app {
+      min-height: 100vh;
+    }
+
+    #boot-loading {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.875rem;
+      color: inherit;
+      background: inherit;
+      z-index: 9999;
+    }
+
+    #boot-loading.hidden {
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <div id="app"></div>
+
+  <div id="boot-loading">در حال بارگذاری...</div>
+
+  <noscript>
+    <p>برای استفاده از سایت، JavaScript را فعال کنید.</p>
+  </noscript>
+
+  <script type="module">
+    import { boot } from "./src/app/app.js";
+
+    try {
+      const result = await boot({
+        audio: {
+          enabled: true,
+          masterVolume: 1,
+          maxVoices: 32,
+          assetBaseUrl: "/",
+        }
+      });
+
+      const loading = document.getElementById("boot-loading");
+      if (loading) {
+        loading.classList.add("hidden");
+      }
+
+      if (!result.success) {
+        console.error("Boot failed:", result.errors);
+      }
+    } catch (error) {
+      console.error("Boot error:", error);
+      const loading = document.getElementById("boot-loading");
+      if (loading) {
+        loading.textContent = "خطا در بارگذاری سایت";
+      }
+    }
+  </script>
+</body>
+</html>
