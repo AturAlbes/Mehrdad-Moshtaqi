@@ -74,3 +74,9 @@ export function resolveAssetUrl(src, baseUrl = "") {
 
   return url.href;
 }
+
+export function randomDelay(min, max) {
+  const low = Math.max(0, Number(min) || 0);
+  const high = Math.max(low, Number(max) || low);
+  return low + Math.random() * (high - low);
+}
