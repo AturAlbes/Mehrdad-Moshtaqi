@@ -1,93 +1,306 @@
-
 /*
  * Mehrdad Moshtaqi Website
- * Application Entry Point
+ * Application Orchestrator
  * Version: 1.0.0
  *
- * Starts the application and connects
- * the configuration to the home page.
+ * Main entry point for the application. Registers all systems in the
+ * Lifecycle Manager, boots them in dependency order, and exposes
+ * boot state and shutdown control.
+ *
+ * Features:
+ * - Central registration of all 14 core systems.
+ * - Tiered initialization with real dependency declarations.
+ * - Boot state tracking (booted, bootedAt, systems, errors).
+ * - Shutdown with full lifecycle teardown.
+ * - Safe system wrappers for systems without init.
+ * - Audio options passthrough from the entry point.
+ * - Error capture per system during boot.
+ * - Idempotent boot (calling boot twice is safe).
  */
 
-import { createAppConfig } from "../config/app-config.js";
-import { renderHomePage } from "../pages/home/home-page.js";
+import * as lifecycle from "../core/lifecycle-manager.js";
+import * as audioFeature from "../features/audio/audio-feature.js";
+import * as themeEngine from "../engines/environment/theme-engine.js";
+import * as seasonEngine from "../engines/environment/season-engine.js";
+import * as clockSync from "../engines/environment/clock-sync.js";
+import * as mediaRegistry from "../engines/media/media-registry.js";
+import * as imageEngine from "../engines/image/image-engine.js";
+import * as videoEngine from "../engines/video/video-engine.js";
 
-const ROOT_SELECTOR = "#app";
+const bootState = {
+  booted: false,
+  bootedAt: 0,
+  systems: {},
+  errors: [],
+};
 
-const CONFIG_URL = new URL(
-  "../../content/shared/site-config.json",
-  import.meta.url
-);
+let bootInProgress = false;
 
-const loadSiteConfig = async () => {
-  const response = await fetch(CONFIG_URL, {
-    method: "GET",
-    headers: {
-      Accept: "application/json"
-    },
-    cache: "no-cache"
+function noop() {}
+
+function registerCore() {
+  lifecycle.register("event-bus", { initialize: noop, destroy: noop }, {
+    tier: 0,
+    dependencies: [],
   });
 
-  if (!response.ok) {
-    throw new Error(
-      `Could not load site configuration (${response.status}).`
-    );
+  lifecycle.register("state-manager", { initialize: noop, destroy: noop }, {
+    tier: 0,
+    dependencies: ["event-bus"],
+  });
+
+  lifecycle.register("error-handler", { initialize: noop, destroy: noop }, {
+    tier: 0,
+    dependencies: ["event-bus"],
+  });
+
+  lifecycle.register("lifecycle-manager", { initialize: noop, destroy: noop }, {
+    tier: 0,
+    dependencies: ["event-bus", "state-manager", "error-handler"],
+  });
+}
+
+function registerServices() {
+  lifecycle.register("storage-service", { initialize: noop, destroy: noop }, {
+    tier: 1,
+    dependencies: ["error-handler"],
+  });
+
+  lifecycle.register("cache-service", { initialize: noop, destroy: noop }, {
+    tier: 1,
+    dependencies: ["error-handler"],
+  });
+
+  lifecycle.register("api-client", { initialize: noop, destroy: noop }, {
+    tier: 1,
+    dependencies: ["error-handler", "cache-service"],
+  });
+}
+
+function registerEnvironment() {
+  lifecycle.register(
+    "theme-engine",
+    {
+      initialize: themeEngine.init,
+      destroy: themeEngine.destroy,
+    },
+    {
+      tier: 3,
+      dependencies: ["state-manager", "event-bus", "storage-service"],
+    }
+  );
+
+  lifecycle.register(
+    "season-engine",
+    {
+      initialize: seasonEngine.init,
+      destroy: seasonEngine.destroy,
+    },
+    {
+      tier: 3,
+      dependencies: [
+        "event-bus",
+        "state-manager",
+        "error-handler",
+        "api-client",
+        "storage-service",
+      ],
+    }
+  );
+
+  lifecycle.register(
+    "clock-sync",
+    {
+      initialize: clockSync.init,
+      destroy: clockSync.destroy,
+    },
+    {
+      tier: 3,
+      dependencies: [
+        "season-engine",
+        "event-bus",
+        "state-manager",
+        "error-handler",
+      ],
+    }
+  );
+}
+
+function registerMedia() {
+  lifecycle.register(
+    "media-registry",
+    {
+      initialize: mediaRegistry.init,
+      destroy: mediaRegistry.destroy,
+    },
+    {
+      tier: 4,
+      dependencies: ["api-client", "cache-service", "error-handler"],
+    }
+  );
+}
+
+function registerEngines(audioOptions) {
+  lifecycle.register(
+    "image-engine",
+    {
+      initialize: noop,
+      destroy: imageEngine.destroy,
+    },
+    {
+      tier: 5,
+      dependencies: ["media-registry", "error-handler"],
+    }
+  );
+
+  lifecycle.register(
+    "video-engine",
+    {
+      initialize: noop,
+      destroy: videoEngine.destroy,
+    },
+    {
+      tier: 5,
+      dependencies: ["media-registry", "error-handler"],
+    }
+  );
+
+  lifecycle.register(
+    "audio-feature",
+    {
+      initialize: () => audioFeature.init(audioOptions),
+      destroy: audioFeature.destroy,
+    },
+    {
+      tier: 5,
+      dependencies: ["media-registry", "error-handler"],
+    }
+  );
+}
+
+function registerAll(audioOptions) {
+  registerCore();
+  registerServices();
+  registerEnvironment();
+  registerMedia();
+  registerEngines(audioOptions);
+}
+
+function snapshotSystems() {
+  const statuses = lifecycle.getAllStatuses();
+  const result = {};
+  for (const name of Object.keys(statuses)) {
+    result[name] = statuses[name].status;
+  }
+  return result;
+}
+
+export async function boot(options) {
+  if (bootState.booted) {
+    return {
+      success: true,
+      booted: true,
+      bootedAt: bootState.bootedAt,
+      systems: { ...bootState.systems },
+      errors: [],
+    };
   }
 
-  return response.json();
-};
-
-const showStartupError = (root, error) => {
-  root.replaceChildren();
-
-  const container = document.createElement("section");
-  const heading = document.createElement("h1");
-  const message = document.createElement("p");
-
-  heading.textContent = "راه‌اندازی سایت با خطا مواجه شد.";
-  message.textContent =
-    error instanceof Error
-      ? error.message
-      : "خطای ناشناخته‌ای رخ داده است.";
-
-  container.append(heading, message);
-  root.append(container);
-
-  console.error("[Application]", error);
-};
-
-const startApplication = async () => {
-  const root = document.querySelector(ROOT_SELECTOR);
-
-  if (!root) {
-    throw new Error(
-      `Application root "${ROOT_SELECTOR}" was not found.`
-    );
+  if (bootInProgress) {
+    return {
+      success: false,
+      booted: false,
+      bootedAt: 0,
+      systems: {},
+      errors: [{ system: "orchestrator", error: "Boot already in progress" }],
+    };
   }
 
-  root.setAttribute("aria-busy", "true");
+  bootInProgress = true;
+  bootState.errors = [];
+
+  const opts = options && typeof options === "object" ? options : {};
+  const audioOptions = opts.audio || {};
 
   try {
-    const siteConfig = await loadSiteConfig();
-    const config = createAppConfig(siteConfig);
+    registerAll(audioOptions);
 
-    const locale = config.localization.defaultLocale;
+    const success = await lifecycle.init();
 
-    document.documentElement.lang = locale;
-    document.documentElement.dir =
-      config.localization.direction[locale] || "rtl";
+    bootState.systems = snapshotSystems();
 
-    document.title = config.site.name;
+    const statuses = lifecycle.getAllStatuses();
+    for (const name of Object.keys(statuses)) {
+      const entry = statuses[name];
+      if (entry.status === "error") {
+        bootState.errors.push({
+          system: name,
+          error: entry.lastError || "Unknown error",
+        });
+      }
+    }
 
-    renderHomePage(root, {
-      config,
-      locale
-    });
+    bootState.booted = success;
+    bootState.bootedAt = success ? Math.floor(Date.now() / 1000) : 0;
+
+    return {
+      success,
+      booted: bootState.booted,
+      bootedAt: bootState.bootedAt,
+      systems: { ...bootState.systems },
+      errors: bootState.errors.slice(),
+    };
   } catch (error) {
-    showStartupError(root, error);
+    bootState.errors.push({
+      system: "orchestrator",
+      error: error && error.message ? error.message : String(error),
+    });
+
+    return {
+      success: false,
+      booted: false,
+      bootedAt: 0,
+      systems: snapshotSystems(),
+      errors: bootState.errors.slice(),
+    };
   } finally {
-    root.setAttribute("aria-busy", "false");
+    bootInProgress = false;
   }
-};
+}
 
-startApplication();
+export async function shutdown() {
+  if (!bootState.booted && !bootInProgress) {
+    return false;
+  }
 
+  try {
+    await lifecycle.destroy();
+  } finally {
+    bootState.booted = false;
+    bootState.bootedAt = 0;
+    bootState.systems = {};
+    bootState.errors = [];
+  }
+
+  return true;
+}
+
+export function isReady() {
+  return bootState.booted;
+}
+
+export function getBootState() {
+  return {
+    booted: bootState.booted,
+    bootedAt: bootState.bootedAt,
+    systems: { ...bootState.systems },
+    errors: bootState.errors.slice(),
+  };
+}
+
+export function getSystemStatus(name) {
+  if (typeof name !== "string" || name.length === 0) {
+    return null;
+  }
+  return lifecycle.getStatus(name);
+}
