@@ -1,417 +1,169 @@
-
 /*
  * Mehrdad Moshtaqi Website
  * Video State
  * Version: 1.0.0
  *
- * Responsibilities:
- * - Store video loading states.
- * - Track video resources and metadata.
- * - Notify subscribers about state changes.
- * - Provide safe state access and cleanup.
- * - Prevent updates after destruction.
+ * Manages the playback state of the video engine. Single source of truth
+ * for all playback properties. Provides subscription for state changes
+ * and integrates with Event Bus.
+ *
+ * Features:
+ * - Centralized video playback state storage.
+ * - Full state shape matching architecture specification.
+ * - Subscription system with unsubscribe support.
+ * - Event Bus integration with video:state:change event.
+ * - Partial updates via update().
+ * - Full reset support.
+ * - Safe listener error isolation.
+ * - No persistent storage (in-memory only).
  */
 
-const VALID_STATUSES = new Set([
-  "idle",
-  "loading",
-  "loaded",
-  "error",
-  "aborted"
-]);
+import { publish } from "../../core/event-bus.js";
+import { now } from "../../utilities/date-utils.js";
 
-function normalizeId(value) {
-  if (
-    typeof value !== "string" &&
-    typeof value !== "number"
-  ) {
-    throw new TypeError(
-      "Video id must be a string or number."
-    );
-  }
+const STATE_CHANGE_EVENT = "video:state:change";
 
-  const id = String(value).trim();
-
-  if (!id) {
-    throw new TypeError(
-      "Video id cannot be empty."
-    );
-  }
-
-  return id;
+function buildInitialState() {
+  return {
+    isPlaying: false,
+    isMuted: true,
+    currentTime: 0,
+    duration: 0,
+    activeSource: null,
+    isLoading: false,
+    error: null,
+    quality: null,
+    volume: 1,
+    playbackRate: 1,
+    loop: false,
+    timestamp: 0,
+  };
 }
 
-function normalizeSource(source) {
-  if (source === null || source === undefined) {
+let state = buildInitialState();
+const listeners = new Map();
+let listenerCounter = { value: 0 };
+
+function notifyListeners(newState) {
+  const snapshot = Array.from(listeners.values());
+  for (const listener of snapshot) {
+    if (!listener.active) {
+      continue;
+    }
+    try {
+      listener.callback(newState);
+    } catch (error) {
+      if (typeof console !== "undefined" && console.error) {
+        console.error(
+          `[VideoState] Error in listener (${listener.id}):`,
+          error
+        );
+      }
+    }
+  }
+}
+
+function publishChange(newState) {
+  publish(STATE_CHANGE_EVENT, newState);
+}
+
+export function init(source) {
+  state = buildInitialState();
+
+  if (source && typeof source === "object") {
+    state.activeSource = source;
+  }
+
+  state.timestamp = Math.floor(now().getTime() / 1000);
+
+  notifyListeners({ ...state });
+  publishChange({ ...state });
+}
+
+export function update(changes) {
+  if (!changes || typeof changes !== "object") {
+    return getState();
+  }
+
+  const allowedKeys = Object.keys(buildInitialState());
+  let changed = false;
+
+  for (const key of Object.keys(changes)) {
+    if (!allowedKeys.includes(key)) {
+      continue;
+    }
+    if (state[key] !== changes[key]) {
+      state[key] = changes[key];
+      changed = true;
+    }
+  }
+
+  if (changed) {
+    state.timestamp = Math.floor(now().getTime() / 1000);
+    notifyListeners({ ...state });
+    publishChange({ ...state });
+  }
+
+  return getState();
+}
+
+export function getState() {
+  return { ...state };
+}
+
+export function subscribe(callback) {
+  if (typeof callback !== "function") {
     return null;
   }
 
-  if (typeof source !== "string") {
-    throw new TypeError(
-      "Video source must be a string or null."
-    );
-  }
-
-  const normalized = source.trim();
-
-  return normalized || null;
-}
-
-function createAbortError() {
-  const error = new Error(
-    "Video loading was aborted."
-  );
-
-  error.name = "AbortError";
-
-  return error;
-}
-
-function createRecord(id, overrides = {}) {
-  const now = Date.now();
-
-  return {
+  listenerCounter.value += 1;
+  const id = `video_state_listener_${listenerCounter.value}`;
+  const entry = {
     id,
-    status: "idle",
-    source: null,
-    video: null,
-    error: null,
-    duration: null,
-    width: null,
-    height: null,
-    readyState: 0,
-    networkState: 0,
-    createdAt: now,
-    updatedAt: now,
-    loadedAt: null,
-    ...overrides
+    callback,
+    active: true,
   };
-}
 
-function cloneRecord(record) {
+  listeners.set(id, entry);
+
   return {
-    ...record
+    id: entry.id,
+    unsubscribe: () => unsubscribe({ id: entry.id }),
   };
 }
 
-export class VideoState {
-  #records = new Map();
-  #listeners = new Set();
-  #destroyed = false;
-
-  #assertActive() {
-    if (this.#destroyed) {
-      throw new Error(
-        "VideoState has been destroyed."
-      );
-    }
+export function unsubscribe(subscription) {
+  if (!subscription || typeof subscription !== "object") {
+    return false;
   }
-
-  #notify(change) {
-    if (this.#destroyed) {
-      return [];
-    }
-
-    const errors = [];
-
-    const event = Object.freeze({
-      ...change,
-      timestamp: Date.now()
-    });
-
-    for (const listener of [...this.#listeners]) {
-      try {
-        listener(event);
-      } catch (error) {
-        errors.push(error);
-      }
-    }
-
-    return errors;
+  const { id } = subscription;
+  if (!id) {
+    return false;
   }
-
-  #commit(id, updates, eventType) {
-    this.#assertActive();
-
-    const key = normalizeId(id);
-    const previous = this.#records.get(key);
-
-    const now = Date.now();
-
-    const next = {
-      ...(previous ?? createRecord(key)),
-      ...updates,
-      id: key,
-      updatedAt: now
-    };
-
-    this.#records.set(key, next);
-
-    this.#notify({
-      type: eventType,
-      id: key,
-      previous: previous
-        ? cloneRecord(previous)
-        : null,
-      current: cloneRecord(next)
-    });
-
-    return cloneRecord(next);
+  const entry = listeners.get(id);
+  if (!entry) {
+    return false;
   }
-
-  setLoading(id, source = null) {
-    const normalizedSource =
-      normalizeSource(source);
-
-    return this.#commit(
-      id,
-      {
-        status: "loading",
-        source: normalizedSource,
-        video: null,
-        error: null,
-        duration: null,
-        width: null,
-        height: null,
-        readyState: 0,
-        networkState: 0,
-        loadedAt: null
-      },
-      "loading"
-    );
-  }
-
-  setLoaded(id, video, source = null) {
-    this.#assertActive();
-
-    if (!video || typeof video !== "object") {
-      throw new TypeError(
-        "Loaded video must be a video element."
-      );
-    }
-
-    const normalizedSource =
-      normalizeSource(source);
-
-    const duration = Number.isFinite(video.duration)
-      ? video.duration
-      : null;
-
-    const width = Number.isFinite(video.videoWidth)
-      ? video.videoWidth
-      : null;
-
-    const height = Number.isFinite(video.videoHeight)
-      ? video.videoHeight
-      : null;
-
-    return this.#commit(
-      id,
-      {
-        status: "loaded",
-        source: normalizedSource,
-        video,
-        error: null,
-        duration,
-        width,
-        height,
-        readyState: Number.isFinite(video.readyState)
-          ? video.readyState
-          : 0,
-        networkState: Number.isFinite(video.networkState)
-          ? video.networkState
-          : 0,
-        loadedAt: Date.now()
-      },
-      "loaded"
-    );
-  }
-
-  setError(id, error, source = null) {
-    const normalizedSource =
-      normalizeSource(source);
-
-    const normalizedError =
-      error instanceof Error
-        ? error
-        : new Error(String(error ?? "Unknown video error."));
-
-    return this.#commit(
-      id,
-      {
-        status: "error",
-        source: normalizedSource,
-        video: null,
-        error: normalizedError,
-        duration: null,
-        width: null,
-        height: null,
-        readyState: 0,
-        networkState: 0,
-        loadedAt: null
-      },
-      "error"
-    );
-  }
-
-  setAborted(id, source = null) {
-    const normalizedSource =
-      normalizeSource(source);
-
-    return this.#commit(
-      id,
-      {
-        status: "aborted",
-        source: normalizedSource,
-        video: null,
-        error: createAbortError(),
-        duration: null,
-        width: null,
-        height: null,
-        readyState: 0,
-        networkState: 0,
-        loadedAt: null
-      },
-      "aborted"
-    );
-  }
-
-  get(id) {
-    this.#assertActive();
-
-    const record = this.#records.get(
-      normalizeId(id)
-    );
-
-    return record
-      ? cloneRecord(record)
-      : null;
-  }
-
-  has(id) {
-    this.#assertActive();
-
-    return this.#records.has(
-      normalizeId(id)
-    );
-  }
-
-  getAll() {
-    this.#assertActive();
-
-    return Array.from(
-      this.#records.values(),
-      cloneRecord
-    );
-  }
-
-  getByStatus(status) {
-    this.#assertActive();
-
-    if (!VALID_STATUSES.has(status)) {
-      throw new TypeError(
-        `Invalid video status: ${status}`
-      );
-    }
-
-    return this.getAll().filter(
-      record => record.status === status
-    );
-  }
-
-  remove(id) {
-    this.#assertActive();
-
-    const key = normalizeId(id);
-    const previous = this.#records.get(key);
-
-    if (!previous) {
-      return false;
-    }
-
-    this.#records.delete(key);
-
-    this.#notify({
-      type: "removed",
-      id: key,
-      previous: cloneRecord(previous),
-      current: null
-    });
-
-    return true;
-  }
-
-  reset() {
-    this.#assertActive();
-
-    const previous = this.getAll();
-
-    if (previous.length === 0) {
-      return 0;
-    }
-
-    this.#records.clear();
-
-    this.#notify({
-      type: "reset",
-      previous,
-      current: []
-    });
-
-    return previous.length;
-  }
-
-  subscribe(listener) {
-    this.#assertActive();
-
-    if (typeof listener !== "function") {
-      throw new TypeError(
-        "Video state listener must be a function."
-      );
-    }
-
-    this.#listeners.add(listener);
-
-    let active = true;
-
-    return () => {
-      if (!active) {
-        return false;
-      }
-
-      active = false;
-
-      return this.#listeners.delete(listener);
-    };
-  }
-
-  get size() {
-    this.#assertActive();
-
-    return this.#records.size;
-  }
-
-  get destroyed() {
-    return this.#destroyed;
-  }
-
-  destroy() {
-    if (this.#destroyed) {
-      return false;
-    }
-
-    this.#records.clear();
-    this.#listeners.clear();
-
-    this.#destroyed = true;
-
-    return true;
-  }
+  entry.active = false;
+  listeners.delete(id);
+  return true;
 }
 
-export function createVideoState() {
-  return new VideoState();
+export function reset() {
+  state = buildInitialState();
+  state.timestamp = Math.floor(now().getTime() / 1000);
+  notifyListeners({ ...state });
+  publishChange({ ...state });
 }
 
-export default createVideoState;
+export function destroy() {
+  for (const entry of listeners.values()) {
+    entry.active = false;
+  }
+  listeners.clear();
+  state = buildInitialState();
+}
 
+export function getListenerCount() {
+  return listeners.size;
+}
