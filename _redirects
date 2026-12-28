@@ -1,4 +1,0 @@
-/media/*  /public/media/:splat  200
-/brand/*  /public/brand/:splat  200
-/fonts/*  /public/fonts/:splat  200
-/icons/*  /public/icons/:splat  200
