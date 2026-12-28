@@ -1,899 +1,393 @@
-
 /*
  * Mehrdad Moshtaqi Website
  * Video Engine
- * Version: 1.1.0
+ * Version: 1.0.0
  *
- * Responsibilities:
- * - Load videos directly or through MediaSelector.
- * - Coordinate VideoLoader and VideoState.
- * - Track active video operations.
- * - Prevent stale operation results.
- * - Handle cancellation and external AbortSignals.
- * - Manage loaded video resources and cleanup.
- * - Keep video resources and state records consistent.
+ * Main API for video playback management. Coordinates Media Selector,
+ * Video Loader, and Video State. Creates and manages a single video
+ * element without placing it in the DOM. Component is responsible for
+ * DOM integration and visual controls.
+ *
+ * Features:
+ * - load() prepares the video element with all playback settings.
+ * - Video element exposed for Component DOM placement.
+ * - Full playback control (play, pause, stop, seek, volume, mute, loop, rate).
+ * - Native video event listeners sync state automatically.
+ * - Autoplay failure handled as user-level errors.
+ * - State and subscription delegated to Video State.
+ * - Clean destroy with event listener removal.
+ * - Safe null and false returns on all failure paths.
  */
 
-import { createVideoLoader } from "./video-loader.js";
-import { createVideoState } from "./video-state.js";
+import { getSource } from "../media/media-selector.js";
+import {
+  getSupportedFormats,
+  getBestFormat,
+  getFallbackEntry,
+  getLoadingStrategy,
+  getPlaybackSettings,
+  getPosterUrl,
+} from "./video-loader.js";
+import * as videoState from "./video-state.js";
+import { reportError } from "../../core/error-handler.js";
+import {
+  isValidSeason,
+  isValidTheme,
+  isNonEmptyString,
+  isObject,
+} from "../../utilities/validation-utils.js";
 
-const LOADER_METHODS = [
-  "load",
-  "release"
-];
+const ERROR_SOURCE = "video-engine";
+const MIN_PLAYBACK_RATE = 0.25;
+const MAX_PLAYBACK_RATE = 4;
 
-const STATE_METHODS = [
-  "setLoading",
-  "setLoaded",
-  "setError",
-  "setAborted",
-  "get",
-  "getAll",
-  "remove",
-  "subscribe"
-];
+let videoElement = null;
+let listenersAttached = false;
+let attachedHandlers = {};
 
-function isObject(value) {
-  return value !== null && typeof value === "object";
+function validateEnv(env) {
+  if (!isObject(env)) {
+    return false;
+  }
+  if (!isValidSeason(env.season)) {
+    return false;
+  }
+  if (!isValidTheme(env.theme)) {
+    return false;
+  }
+  return true;
 }
 
-function isFunction(value) {
-  return typeof value === "function";
+function reportEngineError(message, code, details, level) {
+  reportError({
+    level: level || "system",
+    source: ERROR_SOURCE,
+    message,
+    code,
+    details,
+  });
 }
 
-function createAbortError(message = "Video loading was aborted.") {
-  if (typeof DOMException === "function") {
-    return new DOMException(message, "AbortError");
+function attachNativeListeners(video) {
+  if (listenersAttached) {
+    detachNativeListeners();
   }
 
-  const error = new Error(message);
-  error.name = "AbortError";
-
-  return error;
-}
-
-function isAbortError(error) {
-  return (
-    error?.name === "AbortError" ||
-    error?.code === 20
-  );
-}
-
-function validateMethods(target, methods, label) {
-  if (!isObject(target)) {
-    throw new TypeError(
-      `${label} must be an object.`
-    );
-  }
-
-  for (const method of methods) {
-    if (!isFunction(target[method])) {
-      throw new TypeError(
-        `${label}.${method} must be a function.`
+  attachedHandlers = {
+    play: () => {
+      videoState.update({ isPlaying: true, error: null });
+    },
+    pause: () => {
+      videoState.update({ isPlaying: false });
+    },
+    ended: () => {
+      if (!video.loop) {
+        videoState.update({
+          isPlaying: false,
+          currentTime: video.duration || 0,
+        });
+      }
+    },
+    timeupdate: () => {
+      videoState.update({ currentTime: video.currentTime });
+    },
+    loadedmetadata: () => {
+      videoState.update({
+        duration: video.duration || 0,
+        isLoading: false,
+      });
+    },
+    waiting: () => {
+      videoState.update({ isLoading: true });
+    },
+    canplay: () => {
+      videoState.update({ isLoading: false });
+    },
+    error: () => {
+      const err = video.error
+        ? new Error(`Video error code ${video.error.code}`)
+        : new Error("Unknown video error");
+      videoState.update({ error: err, isLoading: false, isPlaying: false });
+      reportEngineError(
+        "Video element reported an error",
+        "VIDEO_ENGINE_NATIVE_ERROR",
+        { code: video.error ? video.error.code : null }
       );
-    }
+    },
+  };
+
+  for (const eventName of Object.keys(attachedHandlers)) {
+    video.addEventListener(eventName, attachedHandlers[eventName]);
   }
+
+  listenersAttached = true;
 }
 
-function safeStateUpdate(callback) {
-  try {
-    return {
-      ok: true,
-      value: callback(),
-      error: null
-    };
-  } catch (error) {
-    return {
-      ok: false,
-      value: undefined,
-      error
-    };
+function detachNativeListeners() {
+  if (!videoElement || !listenersAttached) {
+    attachedHandlers = {};
+    listenersAttached = false;
+    return;
   }
+
+  for (const eventName of Object.keys(attachedHandlers)) {
+    videoElement.removeEventListener(eventName, attachedHandlers[eventName]);
+  }
+
+  attachedHandlers = {};
+  listenersAttached = false;
 }
 
-function normalizeId(value, label = "Video id") {
-  if (
-    typeof value !== "string" &&
-    typeof value !== "number"
-  ) {
-    throw new TypeError(
-      `${label} must be a string or number.`
+export async function load(slotName, env) {
+  if (!isNonEmptyString(slotName)) {
+    reportEngineError(
+      "load called with invalid slot name",
+      "VIDEO_ENGINE_INVALID_SLOT",
+      { slotName }
     );
-  }
-
-  const id = String(value).trim();
-
-  if (!id) {
-    throw new TypeError(
-      `${label} cannot be empty.`
-    );
-  }
-
-  return id;
-}
-
-function normalizeSource(value) {
-  if (typeof value === "string") {
-    const source = value.trim();
-
-    return source || null;
-  }
-
-  if (!isObject(value)) {
     return null;
   }
 
-  const candidates = [
-    value.src,
-    value.url,
-    value.href,
-    value.file?.src,
-    value.file?.url
-  ];
-
-  for (const candidate of candidates) {
-    if (
-      typeof candidate === "string" &&
-      candidate.trim()
-    ) {
-      return candidate.trim();
-    }
-  }
-
-  return null;
-}
-
-function normalizeOptions(options = {}) {
-  if (
-    options === null ||
-    typeof options !== "object" ||
-    Array.isArray(options)
-  ) {
-    throw new TypeError(
-      "Video options must be an object."
+  if (!validateEnv(env)) {
+    reportEngineError(
+      "load called with invalid environment",
+      "VIDEO_ENGINE_INVALID_ENV",
+      { slotName, env }
     );
+    return null;
   }
 
-  const signal = options.signal ?? null;
+  if (videoElement) {
+    destroy();
+  }
 
-  if (signal !== null) {
-    if (
-      !isObject(signal) ||
-      typeof signal.aborted !== "boolean" ||
-      !isFunction(signal.addEventListener) ||
-      !isFunction(signal.removeEventListener)
-    ) {
-      throw new TypeError(
-        "signal must be a valid AbortSignal."
-      );
+  const source = await getSource(slotName, env);
+  if (!source) {
+    return null;
+  }
+
+  const supported = getSupportedFormats(source);
+  if (supported.length === 0) {
+    reportEngineError(
+      "No supported video formats available",
+      "VIDEO_ENGINE_NO_FORMATS",
+      { slotName, formats: source.formats.map((f) => f.format) }
+    );
+    return null;
+  }
+
+  const best = getBestFormat(source);
+  if (!best) {
+    return null;
+  }
+
+  const fallback = getFallbackEntry(source);
+  const loading = getLoadingStrategy(slotName);
+  const playback = getPlaybackSettings(slotName);
+  const poster = getPosterUrl(source);
+
+  const video = document.createElement("video");
+  video.src = best.url;
+  if (poster) {
+    video.poster = poster;
+  }
+  video.preload = playback.preload;
+  video.muted = playback.muted;
+  video.loop = playback.loop;
+  video.playsInline = true;
+
+  videoElement = video;
+  attachNativeListeners(video);
+
+  videoState.init(source);
+  videoState.update({
+    isLoading: true,
+    isMuted: playback.muted,
+    loop: playback.loop,
+  });
+
+  if (playback.autoplay) {
+    try {
+      await video.play();
+    } catch (error) {
+      reportError({
+        level: "user",
+        source: ERROR_SOURCE,
+        message: "Autoplay was blocked or failed",
+        code: "VIDEO_ENGINE_AUTOPLAY_FAILED",
+        details: { slotName },
+        error,
+      });
     }
   }
 
   return {
-    ...options,
-    signal
+    videoElement: video,
+    source,
+    supported,
+    best,
+    fallback,
+    loading,
+    playback,
+    poster,
   };
 }
 
-export class VideoEngine {
-  #loader;
-  #state;
-  #mediaSelector;
+export function getVideoElement() {
+  return videoElement;
+}
 
-  #ownsLoader = false;
-  #ownsState = false;
-
-  #operations = new Map();
-  #videos = new Map();
-
-  #destroyed = false;
-
-  constructor(options = {}) {
-    if (
-      options === null ||
-      typeof options !== "object" ||
-      Array.isArray(options)
-    ) {
-      throw new TypeError(
-        "VideoEngine options must be an object."
-      );
-    }
-
-    let loader = options.loader ?? null;
-    let state = options.state ?? null;
-
-    let ownsLoader = false;
-    let ownsState = false;
-
-    try {
-      if (!loader) {
-        loader = createVideoLoader(
-          options.loaderOptions ?? {}
-        );
-
-        ownsLoader = true;
-      }
-
-      if (!state) {
-        state = createVideoState(
-          options.stateOptions ?? {}
-        );
-
-        ownsState = true;
-      }
-
-      validateMethods(
-        loader,
-        LOADER_METHODS,
-        "VideoLoader"
-      );
-
-      validateMethods(
-        state,
-        STATE_METHODS,
-        "VideoState"
-      );
-
-      if (
-        ownsLoader &&
-        !isFunction(loader.destroy)
-      ) {
-        throw new TypeError(
-          "Owned VideoLoader must provide destroy()."
-        );
-      }
-
-      if (
-        ownsState &&
-        !isFunction(state.destroy)
-      ) {
-        throw new TypeError(
-          "Owned VideoState must provide destroy()."
-        );
-      }
-
-      if (
-        options.mediaSelector !== undefined &&
-        options.mediaSelector !== null
-      ) {
-        if (
-          !isObject(options.mediaSelector) ||
-          !isFunction(options.mediaSelector.select) ||
-          !isFunction(options.mediaSelector.selectBySlot)
-        ) {
-          throw new TypeError(
-            "mediaSelector must provide select() and selectBySlot()."
-          );
-        }
-      }
-
-      this.#loader = loader;
-      this.#state = state;
-      this.#mediaSelector =
-        options.mediaSelector ?? null;
-
-      this.#ownsLoader = ownsLoader;
-      this.#ownsState = ownsState;
-    } catch (error) {
-      if (
-        ownsLoader &&
-        isFunction(loader?.destroy)
-      ) {
-        try {
-          loader.destroy();
-        } catch {
-          // Preserve the original constructor error.
-        }
-      }
-
-      if (
-        ownsState &&
-        isFunction(state?.destroy)
-      ) {
-        try {
-          state.destroy();
-        } catch {
-          // Preserve the original constructor error.
-        }
-      }
-
-      throw error;
-    }
+export async function play() {
+  if (!videoElement) {
+    return false;
   }
 
-  #assertActive() {
-    if (this.#destroyed) {
-      throw new Error(
-        "VideoEngine has been destroyed."
-      );
-    }
-  }
-
-  #releaseVideo(video) {
-    if (!video) {
-      return false;
-    }
-
-    try {
-      this.#loader.release(video);
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
-  #releaseStoredVideo(id) {
-    const video = this.#videos.get(id);
-
-    if (!video) {
-      return false;
-    }
-
-    this.#videos.delete(id);
-
-    this.#releaseVideo(video);
-
+  try {
+    await videoElement.play();
     return true;
-  }
-
-  #resolveSelectedSource(selected) {
-    if (!selected || !isObject(selected)) {
-      return null;
-    }
-
-    const candidates = [
-      selected.source,
-      selected.variant?.source,
-      selected.variant,
-      selected.asset?.source,
-      selected.asset,
-      selected
-    ];
-
-    for (const candidate of candidates) {
-      const source = normalizeSource(candidate);
-
-      if (source) {
-        return source;
-      }
-    }
-
-    return null;
-  }
-
-  #createOperation(id, options) {
-    const controller = new AbortController();
-
-    const operation = {
-      id,
-      controller,
-      signal: controller.signal,
-      externalSignal: options.signal,
-      externalAbortHandler: null,
-      cancelled: false,
-      suppressStateUpdate: false
-    };
-
-    if (options.signal) {
-      operation.externalAbortHandler = () => {
-        operation.cancelled = true;
-
-        if (!controller.signal.aborted) {
-          controller.abort();
-        }
-      };
-
-      options.signal.addEventListener(
-        "abort",
-        operation.externalAbortHandler,
-        { once: true }
-      );
-    }
-
-    return operation;
-  }
-
-  #removeExternalAbortListener(operation) {
-    if (
-      !operation?.externalSignal ||
-      !operation.externalAbortHandler
-    ) {
-      return;
-    }
-
-    try {
-      operation.externalSignal.removeEventListener(
-        "abort",
-        operation.externalAbortHandler
-      );
-    } catch {
-      // Continue cleanup.
-    }
-
-    operation.externalAbortHandler = null;
-  }
-
-  #isCurrentOperation(operation) {
-    return (
-      this.#operations.get(operation.id) === operation
-    );
-  }
-
-  async #load(id, source, options = {}) {
-    this.#assertActive();
-
-    const key = normalizeId(id);
-    const normalizedOptions = normalizeOptions(options);
-
-    if (
-      typeof source !== "string" ||
-      !source.trim()
-    ) {
-      throw new TypeError(
-        "Video source must be a non-empty string."
-      );
-    }
-
-    if (normalizedOptions.signal?.aborted) {
-      throw createAbortError();
-    }
-
-    const previousOperation =
-      this.#operations.get(key);
-
-    if (previousOperation) {
-      previousOperation.cancelled = true;
-
-      if (!previousOperation.signal.aborted) {
-        previousOperation.controller.abort();
-      }
-    }
-
-    const operation = this.#createOperation(
-      key,
-      normalizedOptions
-    );
-
-    this.#operations.set(key, operation);
-
-    const loadingResult = safeStateUpdate(() =>
-      this.#state.setLoading(key, source)
-    );
-
-    if (!loadingResult.ok) {
-      this.#removeExternalAbortListener(operation);
-
-      if (this.#isCurrentOperation(operation)) {
-        this.#operations.delete(key);
-      }
-
-      operation.suppressStateUpdate = true;
-      operation.controller.abort();
-
-      throw loadingResult.error;
-    }
-
-    try {
-      const video = await this.#loader.load(
-        source,
-        {
-          ...normalizedOptions,
-          signal: operation.signal
-        }
-      );
-
-      if (
-        this.#destroyed ||
-        operation.cancelled ||
-        operation.signal.aborted ||
-        !this.#isCurrentOperation(operation)
-      ) {
-        this.#releaseVideo(video);
-        throw createAbortError();
-      }
-
-      const previousVideo = this.#videos.get(key);
-
-      this.#videos.set(key, video);
-
-      const loadedResult = safeStateUpdate(() =>
-        this.#state.setLoaded(
-          key,
-          video,
-          source
-        )
-      );
-
-      if (!loadedResult.ok) {
-        if (this.#videos.get(key) === video) {
-          this.#videos.delete(key);
-        }
-
-        this.#releaseVideo(video);
-
-        safeStateUpdate(() =>
-          this.#state.remove(key)
-        );
-
-        if (previousVideo) {
-          this.#videos.set(key, previousVideo);
-        }
-
-        throw loadedResult.error;
-      }
-
-      if (
-        previousVideo &&
-        previousVideo !== video
-      ) {
-        this.#releaseVideo(previousVideo);
-      }
-
-      return video;
-    } catch (error) {
-      const aborted =
-        operation.cancelled ||
-        operation.signal.aborted ||
-        isAbortError(error);
-
-      if (
-        !operation.suppressStateUpdate &&
-        !this.#destroyed &&
-        this.#isCurrentOperation(operation)
-      ) {
-        if (aborted) {
-          safeStateUpdate(() =>
-            this.#state.setAborted(key, source)
-          );
-        } else {
-          safeStateUpdate(() =>
-            this.#state.setError(
-              key,
-              error,
-              source
-            )
-          );
-        }
-      }
-
-      throw error;
-    } finally {
-      this.#removeExternalAbortListener(operation);
-
-      if (this.#isCurrentOperation(operation)) {
-        this.#operations.delete(key);
-      }
-    }
-  }
-
-  load(id, source, options = {}) {
-    this.#assertActive();
-
-    return this.#load(id, source, options);
-  }
-
-  loadAsset(assetId, options = {}) {
-    this.#assertActive();
-
-    if (!this.#mediaSelector) {
-      throw new Error(
-        "MediaSelector has not been configured."
-      );
-    }
-
-    const key = normalizeId(assetId, "Asset id");
-    const normalizedOptions = normalizeOptions(options);
-
-    const selected = this.#mediaSelector.select(
-      key,
-      normalizedOptions.context ?? {}
-    );
-
-    if (!selected) {
-      throw new Error(
-        `No media source could be selected for asset "${key}".`
-      );
-    }
-
-    if (
-      selected.asset?.type &&
-      selected.asset.type !== "video"
-    ) {
-      throw new TypeError(
-        `Asset "${key}" is not a video asset.`
-      );
-    }
-
-    const source = this.#resolveSelectedSource(selected);
-
-    if (!source) {
-      throw new Error(
-        `Selected asset "${key}" has no usable video source.`
-      );
-    }
-
-    const videoId =
-      normalizedOptions.id !== undefined
-        ? normalizeId(normalizedOptions.id)
-        : key;
-
-    return this.#load(
-      videoId,
-      source,
-      normalizedOptions
-    );
-  }
-
-  loadSlot(slotId, options = {}) {
-    this.#assertActive();
-
-    if (!this.#mediaSelector) {
-      throw new Error(
-        "MediaSelector has not been configured."
-      );
-    }
-
-    const key = normalizeId(slotId, "Slot id");
-    const normalizedOptions = normalizeOptions(options);
-
-    const selectedItems =
-      this.#mediaSelector.selectBySlot(
-        key,
-        normalizedOptions.context ?? {}
-      );
-
-    if (!Array.isArray(selectedItems)) {
-      throw new TypeError(
-        "MediaSelector.selectBySlot() must return an array."
-      );
-    }
-
-    const videoItems = selectedItems.filter(item =>
-      item?.asset?.type === "video" ||
-      item?.type === "video"
-    );
-
-    const tasks = [];
-
-    for (let index = 0; index < videoItems.length; index += 1) {
-      const selected = videoItems[index];
-      const source = this.#resolveSelectedSource(selected);
-
-      if (!source) {
-        continue;
-      }
-
-      const videoId =
-        `${key}:${selected.asset?.id ?? index}`;
-
-      tasks.push(
-        this.#load(
-          videoId,
-          source,
-          normalizedOptions
-        )
-      );
-    }
-
-    return Promise.all(tasks);
-  }
-
-  cancel(id) {
-    this.#assertActive();
-
-    const key = normalizeId(id);
-    const operation = this.#operations.get(key);
-
-    if (!operation) {
-      return false;
-    }
-
-    operation.cancelled = true;
-
-    if (!operation.signal.aborted) {
-      operation.controller.abort();
-    }
-
-    return true;
-  }
-
-  cancelAll() {
-    this.#assertActive();
-
-    let count = 0;
-
-    for (const operation of this.#operations.values()) {
-      if (!operation.cancelled) {
-        operation.cancelled = true;
-        count += 1;
-      }
-
-      if (!operation.signal.aborted) {
-        operation.controller.abort();
-      }
-    }
-
-    return count;
-  }
-
-  release(id) {
-    this.#assertActive();
-
-    const key = normalizeId(id);
-    const operation = this.#operations.get(key);
-
-    if (operation) {
-      operation.suppressStateUpdate = true;
-      operation.cancelled = true;
-
-      if (!operation.signal.aborted) {
-        operation.controller.abort();
-      }
-    }
-
-    const hadVideo = this.#videos.has(key);
-
-    this.#releaseStoredVideo(key);
-
-    const stateResult = safeStateUpdate(() =>
-      this.#state.remove(key)
-    );
-
-    const hadRecord =
-      stateResult.ok &&
-      stateResult.value !== undefined &&
-      stateResult.value !== null;
-
-    return hadVideo || hadRecord;
-  }
-
-  reset() {
-    this.#assertActive();
-
-    const ids = new Set(this.#videos.keys());
-
-    const stateResult = safeStateUpdate(() =>
-      this.#state.getAll()
-    );
-
-    if (
-      stateResult.ok &&
-      Array.isArray(stateResult.value)
-    ) {
-      for (const record of stateResult.value) {
-        if (
-          record &&
-          (typeof record.id === "string" ||
-            typeof record.id === "number")
-        ) {
-          ids.add(String(record.id));
-        }
-      }
-    }
-
-    for (const operation of this.#operations.values()) {
-      operation.suppressStateUpdate = true;
-      operation.cancelled = true;
-
-      if (!operation.signal.aborted) {
-        operation.controller.abort();
-      }
-
-      ids.add(operation.id);
-    }
-
-    for (const id of ids) {
-      this.#releaseStoredVideo(id);
-
-      safeStateUpdate(() =>
-        this.#state.remove(id)
-      );
-    }
-
-    return ids.size;
-  }
-
-  get(id) {
-    this.#assertActive();
-
-    return this.#state.get(normalizeId(id));
-  }
-
-  getAll() {
-    this.#assertActive();
-
-    return this.#state.getAll();
-  }
-
-  getVideo(id) {
-    this.#assertActive();
-
-    return this.#videos.get(normalizeId(id)) ?? null;
-  }
-
-  has(id) {
-    this.#assertActive();
-
-    const key = normalizeId(id);
-
-    return (
-      this.#videos.has(key) ||
-      this.#state.get(key) !== null
-    );
-  }
-
-  subscribe(listener) {
-    this.#assertActive();
-
-    if (!isFunction(listener)) {
-      throw new TypeError(
-        "Video state listener must be a function."
-      );
-    }
-
-    return this.#state.subscribe(listener);
-  }
-
-  get size() {
-    this.#assertActive();
-
-    return this.#videos.size;
-  }
-
-  get activeOperations() {
-    this.#assertActive();
-
-    return this.#operations.size;
-  }
-
-  destroy() {
-    if (this.#destroyed) {
-      return false;
-    }
-
-    this.#destroyed = true;
-
-    for (const operation of this.#operations.values()) {
-      operation.suppressStateUpdate = true;
-      operation.cancelled = true;
-
-      if (!operation.signal.aborted) {
-        operation.controller.abort();
-      }
-
-      this.#removeExternalAbortListener(operation);
-    }
-
-    this.#operations.clear();
-
-    for (const video of this.#videos.values()) {
-      this.#releaseVideo(video);
-    }
-
-    this.#videos.clear();
-
-    if (this.#ownsLoader) {
-      try {
-        this.#loader.destroy();
-      } catch {
-        // Continue cleanup.
-      }
-    }
-
-    if (this.#ownsState) {
-      try {
-        this.#state.destroy();
-      } catch {
-        // Continue cleanup.
-      }
-    }
-
-    return true;
+  } catch (error) {
+    reportError({
+      level: "user",
+      source: ERROR_SOURCE,
+      message: "play() failed",
+      code: "VIDEO_ENGINE_PLAY_FAILED",
+      error,
+    });
+    return false;
   }
 }
 
-export function createVideoEngine(options = {}) {
-  return new VideoEngine(options);
+export function pause() {
+  if (!videoElement) {
+    return false;
+  }
+  videoElement.pause();
+  return true;
 }
 
-export default createVideoEngine;
+export function stop() {
+  if (!videoElement) {
+    return false;
+  }
+  videoElement.pause();
+  try {
+    videoElement.currentTime = 0;
+  } catch (error) {
+    return false;
+  }
+  return true;
+}
+
+export function seek(time) {
+  if (!videoElement) {
+    return false;
+  }
+  if (typeof time !== "number" || !Number.isFinite(time) || time < 0) {
+    reportEngineError(
+      "seek called with invalid time",
+      "VIDEO_ENGINE_SEEK_INVALID",
+      { time }
+    );
+    return false;
+  }
+  const duration = videoElement.duration;
+  if (Number.isFinite(duration) && time > duration) {
+    reportEngineError(
+      "seek time exceeds duration",
+      "VIDEO_ENGINE_SEEK_INVALID",
+      { time, duration }
+    );
+    return false;
+  }
+  try {
+    videoElement.currentTime = time;
+    return true;
+  } catch (error) {
+    return false;
+  }
+}
+
+export function setVolume(volume) {
+  if (!videoElement) {
+    return false;
+  }
+  if (typeof volume !== "number" || !Number.isFinite(volume)) {
+    reportEngineError(
+      "setVolume called with invalid value",
+      "VIDEO_ENGINE_VOLUME_INVALID",
+      { volume }
+    );
+    return false;
+  }
+  const clamped = Math.max(0, Math.min(1, volume));
+  videoElement.volume = clamped;
+  videoState.update({ volume: clamped });
+  return true;
+}
+
+export function setMuted(muted) {
+  if (!videoElement) {
+    return false;
+  }
+  const value = Boolean(muted);
+  videoElement.muted = value;
+  videoState.update({ isMuted: value });
+  return true;
+}
+
+export function setLoop(loop) {
+  if (!videoElement) {
+    return false;
+  }
+  const value = Boolean(loop);
+  videoElement.loop = value;
+  videoState.update({ loop: value });
+  return true;
+}
+
+export function setPlaybackRate(rate) {
+  if (!videoElement) {
+    return false;
+  }
+  if (
+    typeof rate !== "number" ||
+    !Number.isFinite(rate) ||
+    rate < MIN_PLAYBACK_RATE ||
+    rate > MAX_PLAYBACK_RATE
+  ) {
+    reportEngineError(
+      "setPlaybackRate called with invalid value",
+      "VIDEO_ENGINE_RATE_INVALID",
+      { rate }
+    );
+    return false;
+  }
+  videoElement.playbackRate = rate;
+  videoState.update({ playbackRate: rate });
+  return true;
+}
+
+export function getState() {
+  return videoState.getState();
+}
+
+export function subscribe(callback) {
+  return videoState.subscribe(callback);
+}
+
+export function destroy() {
+  detachNativeListeners();
+
+  if (videoElement) {
+    try {
+      videoElement.pause();
+      videoElement.removeAttribute("src");
+      videoElement.load();
+    } catch (error) {
+      // ignore
+    }
+    videoElement = null;
+  }
+
+  videoState.destroy();
+}
