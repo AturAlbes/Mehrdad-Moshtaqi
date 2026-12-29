@@ -1,32 +1,30 @@
 /*
  * Mehrdad Moshtaqi Website
  * Dark Theme
- * Version: 1.0.0
+ * Version: 1.1.0
  *
- * Explicit dark theme overrides. Applied when data-theme="night" is set
- * on the document root by the Theme Engine.
+ * Maps active theme tokens to dark palette tokens.
+ * NO color values are defined here - all colors come from tokens.css.
  *
  * Features:
- * - Dark color overrides for manual theme selection.
- * - Overrides automatic prefers-color-scheme light mode.
- * - Uses tokens from core/tokens.css.
+ * - References dark palette tokens only.
+ * - No hardcoded colors.
+ * - Changing tokens.css updates this file automatically.
  */
 
 [data-theme="night"] {
-  --color-primary: #6b8da8;
-  --color-secondary: #1a1a1a;
-  --color-accent: #c98a5e;
-
-  --color-bg: #0f0f0f;
-  --color-surface: #1a1a1a;
-  --color-text: #f0f0f0;
-  --color-text-muted: #a0a0a0;
-  --color-border: #2c2c2c;
-
-  --color-success: #7ba672;
-  --color-warning: #c9a86a;
-  --color-error: #b87a7a;
-  --color-info: #6b8da8;
+  --color-primary: var(--color-dark-primary);
+  --color-secondary: var(--color-dark-secondary);
+  --color-accent: var(--color-dark-accent);
+  --color-bg: var(--color-dark-bg);
+  --color-surface: var(--color-dark-surface);
+  --color-text: var(--color-dark-text);
+  --color-text-muted: var(--color-dark-text-muted);
+  --color-border: var(--color-dark-border);
+  --color-success: var(--color-dark-success);
+  --color-warning: var(--color-dark-warning);
+  --color-error: var(--color-dark-error);
+  --color-info: var(--color-dark-info);
 
   --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.3);
   --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 0.4);
