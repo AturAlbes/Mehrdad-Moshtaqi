@@ -1,15 +1,15 @@
 /*
  * Mehrdad Moshtaqi Website
  * Autumn Season Theme
- * Version: 1.0.0
+ * Version: 1.1.0
  *
- * Seasonal pastel palette for autumn. Applied when data-season="autumn"
- * is set on the document root by the Season Engine.
+ * Maps active theme tokens to autumn palette tokens.
+ * NO color values are defined here - all colors come from tokens.css.
  *
  * Features:
- * - Pastel autumn palette (soft orange, cream, muted red).
+ * - References autumn palette tokens only.
  * - Light and dark mode variants.
- * - 60-30-10 color distribution.
+ * - No hardcoded colors.
  */
 
 [data-season="autumn"] {
@@ -19,7 +19,7 @@
 }
 
 [data-season="autumn"][data-theme="night"] {
-  --color-primary: #a8886a;
-  --color-secondary: #261e18;
-  --color-accent: #b8956a;
+  --color-primary: var(--color-season-autumn-dark-primary);
+  --color-secondary: var(--color-season-autumn-dark-secondary);
+  --color-accent: var(--color-season-autumn-dark-accent);
 }
