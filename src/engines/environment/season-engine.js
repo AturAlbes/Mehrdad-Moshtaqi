@@ -1,7 +1,7 @@
 /*
  * Mehrdad Moshtaqi Website
  * Season Engine
- * Version: 1.0.0
+ * Version: 1.1.0
  *
  * Determines the current astronomical season using USNO data,
  * caches events for reuse, and publishes environment change events.
@@ -12,6 +12,7 @@
  * - Fallback to last known valid data when API is unavailable.
  * - Critical error reporting when no data is available.
  * - Astronomical season calculation via Astronomical Clock.
+ * - Sets data-season attribute on document root for CSS.
  * - Event Bus integration with site:environment:change event.
  * - State Manager integration for season state.
  * - Exposes events and next change time for Clock Sync.
@@ -95,6 +96,10 @@ function resolveEvents(events) {
 function applySeason(season, events) {
   currentSeason = season;
   normalizedEvents = events;
+
+  if (typeof document !== "undefined" && document.documentElement) {
+    document.documentElement.setAttribute("data-season", season);
+  }
 
   setState("environment.season", season, OWNER);
   setState("environment.lastUpdate", Math.floor(now().getTime() / 1000), OWNER);
