@@ -1,0 +1,25 @@
+/*
+ * Mehrdad Moshtaqi Website
+ * Summer Season Theme
+ * Version: 1.0.0
+ *
+ * Seasonal pastel palette for summer. Applied when data-season="summer"
+ * is set on the document root by the Season Engine.
+ *
+ * Features:
+ * - Pastel summer palette (light blue, soft yellow, coral).
+ * - Light and dark mode variants.
+ * - 60-30-10 color distribution.
+ */
+
+[data-season="summer"] {
+  --color-primary: var(--color-season-summer-primary);
+  --color-secondary: var(--color-season-summer-secondary);
+  --color-accent: var(--color-season-summer-accent);
+}
+
+[data-season="summer"][data-theme="night"] {
+  --color-primary: #6b9aaa;
+  --color-secondary: #1a2226;
+  --color-accent: #c98a5e;
+}
