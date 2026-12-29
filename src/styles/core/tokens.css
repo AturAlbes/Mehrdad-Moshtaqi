@@ -1,0 +1,158 @@
+/*
+ * Mehrdad Moshtaqi Website
+ * Design Tokens
+ * Version: 1.0.0
+ *
+ * Central design token definitions for the entire application.
+ * Colors follow the 60-30-10 rule with pastel palettes per season.
+ * All values can be replaced by the site owner without touching other files.
+ *
+ * Features:
+ * - Color system with 60-30-10 distribution.
+ * - Seasonal pastel palettes (winter, spring, summer, autumn).
+ * - Light and dark mode support via prefers-color-scheme.
+ * - Spacing scale (4px base).
+ * - Typography scale.
+ * - Border radius scale.
+ * - Shadow scale.
+ * - Transition durations.
+ * - Z-index layers.
+ * - System font family for Persian and Latin.
+ */
+
+:root {
+  /* ===== Base Colors (60-30-10 rule) ===== */
+  --color-primary: #a8c5d6;
+  --color-secondary: #faf8f5;
+  --color-accent: #e8a87c;
+
+  /* ===== Neutral Palette ===== */
+  --color-bg: #faf8f5;
+  --color-surface: #ffffff;
+  --color-text: #2c2c2c;
+  --color-text-muted: #6b6b6b;
+  --color-border: #e5e1db;
+
+  /* ===== Semantic Colors ===== */
+  --color-success: #a8c69f;
+  --color-warning: #e8c87c;
+  --color-error: #d99a9a;
+  --color-info: #a8c5d6;
+
+  /* ===== Seasonal Palettes (Pastel) ===== */
+  --color-season-winter-primary: #a8c5d6;
+  --color-season-winter-secondary: #f0f5f8;
+  --color-season-winter-accent: #8fa8c8;
+
+  --color-season-spring-primary: #b8d4b0;
+  --color-season-spring-secondary: #f5f8f2;
+  --color-season-spring-accent: #d4b8d0;
+
+  --color-season-summer-primary: #a8d4e0;
+  --color-season-summer-secondary: #f8f9f5;
+  --color-season-summer-accent: #e8a87c;
+
+  --color-season-autumn-primary: #d4b89a;
+  --color-season-autumn-secondary: #f8f5f0;
+  --color-season-autumn-accent: #c9a87c;
+
+  /* ===== Typography ===== */
+  --font-family-base: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-family-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+
+  --font-size-xs: 0.75rem;
+  --font-size-sm: 0.875rem;
+  --font-size-base: 1rem;
+  --font-size-lg: 1.125rem;
+  --font-size-xl: 1.25rem;
+  --font-size-2xl: 1.5rem;
+  --font-size-3xl: 1.875rem;
+  --font-size-4xl: 2.25rem;
+
+  --font-weight-normal: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+  --font-weight-bold: 700;
+
+  --line-height-tight: 1.25;
+  --line-height-normal: 1.5;
+  --line-height-relaxed: 1.75;
+
+  /* ===== Spacing (4px base) ===== */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --space-10: 2.5rem;
+  --space-12: 3rem;
+  --space-16: 4rem;
+
+  /* ===== Border Radius ===== */
+  --radius-sm: 0.25rem;
+  --radius-md: 0.5rem;
+  --radius-lg: 1rem;
+  --radius-full: 9999px;
+
+  /* ===== Shadows ===== */
+  --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+  --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 0.1);
+  --shadow-lg: 0 10px 15px -3px rgb(0 0 0 / 0.1);
+
+  /* ===== Transitions ===== */
+  --transition-fast: 150ms ease;
+  --transition-normal: 300ms ease;
+  --transition-slow: 500ms ease;
+
+  /* ===== Z-index ===== */
+  --z-base: 1;
+  --z-dropdown: 1000;
+  --z-sticky: 1020;
+  --z-fixed: 1030;
+  --z-modal-backdrop: 1040;
+  --z-modal: 1050;
+  --z-popover: 1060;
+  --z-tooltip: 1070;
+  --z-toast: 1080;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-primary: #6b8da8;
+    --color-secondary: #1a1a1a;
+    --color-accent: #c98a5e;
+
+    --color-bg: #0f0f0f;
+    --color-surface: #1a1a1a;
+    --color-text: #f0f0f0;
+    --color-text-muted: #a0a0a0;
+    --color-border: #2c2c2c;
+
+    --color-success: #7ba672;
+    --color-warning: #c9a86a;
+    --color-error: #b87a7a;
+    --color-info: #6b8da8;
+
+    --color-season-winter-primary: #6b8da8;
+    --color-season-winter-secondary: #1a2428;
+    --color-season-winter-accent: #8fa8c8;
+
+    --color-season-spring-primary: #7ba672;
+    --color-season-spring-secondary: #1e2820;
+    --color-season-spring-accent: #a888a0;
+
+    --color-season-summer-primary: #6b9aaa;
+    --color-season-summer-secondary: #1a2226;
+    --color-season-summer-accent: #c98a5e;
+
+    --color-season-autumn-primary: #a8886a;
+    --color-season-autumn-secondary: #261e18;
+    --color-season-autumn-accent: #b8956a;
+
+    --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.3);
+    --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 0.4);
+    --shadow-lg: 0 10px 15px -3px rgb(0 0 0 / 0.5);
+  }
+}
