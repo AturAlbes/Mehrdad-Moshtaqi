@@ -3,12 +3,13 @@
  * Component Styles
  * Version: 1.0.0
  *
- * Styles for reusable UI components.
- * This file is empty and will grow as components are added.
+ * Styles for reusable UI components. Currently empty - components
+ * will be added as they are built in subsequent phases.
  *
  * Features:
- * - No hardcoded colors - uses tokens from tokens.css.
- * - Ready to receive component styles.
+ * - Placeholder for component-specific styles.
+ * - All colors reference tokens via var().
+ * - No hardcoded color values.
  */
 
-/* Components will be added here as they are built. */
+/* Component styles will be added here as components are built. */
