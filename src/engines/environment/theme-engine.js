@@ -1,7 +1,7 @@
 /*
  * Mehrdad Moshtaqi Website
  * Theme Engine
- * Version: 1.0.0
+ * Version: 1.1.0
  *
  * Manages day/night theme detection, user preference persistence,
  * and automatic system theme synchronization.
@@ -11,6 +11,7 @@
  * - Manual theme override with persistence across visits.
  * - Auto mode that follows system theme changes in real time.
  * - Fallback to "day" when system preference is unavailable.
+ * - Sets data-theme attribute on document root for CSS.
  * - State Manager integration for theme and season state.
  * - Event Bus integration with site:environment:change event.
  * - Storage Service integration for user preferences.
@@ -87,6 +88,10 @@ function persistTheme(theme) {
 function applyTheme(theme, mode) {
   currentTheme = theme;
   currentMode = mode;
+
+  if (typeof document !== "undefined" && document.documentElement) {
+    document.documentElement.setAttribute("data-theme", theme);
+  }
 
   setState("environment.theme", theme, OWNER);
   setState("environment.lastUpdate", Math.floor(Date.now() / 1000), OWNER);
