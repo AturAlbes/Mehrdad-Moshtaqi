@@ -1,32 +1,30 @@
 /*
  * Mehrdad Moshtaqi Website
  * Light Theme
- * Version: 1.0.0
+ * Version: 1.1.0
  *
- * Explicit light theme overrides. Applied when data-theme="light" is set
- * on the document root by the Theme Engine.
+ * Maps active theme tokens to light palette tokens.
+ * NO color values are defined here - all colors come from tokens.css.
  *
  * Features:
- * - Light color overrides for manual theme selection.
- * - Overrides automatic prefers-color-scheme dark mode.
- * - Uses tokens from core/tokens.css.
+ * - References light palette tokens only.
+ * - No hardcoded colors.
+ * - Changing tokens.css updates this file automatically.
  */
 
 [data-theme="light"] {
-  --color-primary: #a8c5d6;
-  --color-secondary: #faf8f5;
-  --color-accent: #e8a87c;
-
-  --color-bg: #faf8f5;
-  --color-surface: #ffffff;
-  --color-text: #2c2c2c;
-  --color-text-muted: #6b6b6b;
-  --color-border: #e5e1db;
-
-  --color-success: #a8c69f;
-  --color-warning: #e8c87c;
-  --color-error: #d99a9a;
-  --color-info: #a8c5d6;
+  --color-primary: var(--color-light-primary);
+  --color-secondary: var(--color-light-secondary);
+  --color-accent: var(--color-light-accent);
+  --color-bg: var(--color-light-bg);
+  --color-surface: var(--color-light-surface);
+  --color-text: var(--color-light-text);
+  --color-text-muted: var(--color-light-text-muted);
+  --color-border: var(--color-light-border);
+  --color-success: var(--color-light-success);
+  --color-warning: var(--color-light-warning);
+  --color-error: var(--color-light-error);
+  --color-info: var(--color-light-info);
 
   --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.05);
   --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 0.1);
