@@ -1,0 +1,25 @@
+/*
+ * Mehrdad Moshtaqi Website
+ * Spring Season Theme
+ * Version: 1.0.0
+ *
+ * Seasonal pastel palette for spring. Applied when data-season="spring"
+ * is set on the document root by the Season Engine.
+ *
+ * Features:
+ * - Pastel spring palette (soft green, cream, soft pink).
+ * - Light and dark mode variants.
+ * - 60-30-10 color distribution.
+ */
+
+[data-season="spring"] {
+  --color-primary: var(--color-season-spring-primary);
+  --color-secondary: var(--color-season-spring-secondary);
+  --color-accent: var(--color-season-spring-accent);
+}
+
+[data-season="spring"][data-theme="night"] {
+  --color-primary: #7ba672;
+  --color-secondary: #1e2820;
+  --color-accent: #a888a0;
+}
