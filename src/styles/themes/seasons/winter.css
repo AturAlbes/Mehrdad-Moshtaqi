@@ -1,15 +1,15 @@
 /*
  * Mehrdad Moshtaqi Website
  * Winter Season Theme
- * Version: 1.0.0
+ * Version: 1.1.0
  *
- * Seasonal pastel palette for winter. Applied when data-season="winter"
- * is set on the document root by the Season Engine.
+ * Maps active theme tokens to winter palette tokens.
+ * NO color values are defined here - all colors come from tokens.css.
  *
  * Features:
- * - Pastel winter palette (icy blue, white, soft orange).
+ * - References winter palette tokens only.
  * - Light and dark mode variants.
- * - 60-30-10 color distribution.
+ * - No hardcoded colors.
  */
 
 [data-season="winter"] {
@@ -19,7 +19,7 @@
 }
 
 [data-season="winter"][data-theme="night"] {
-  --color-primary: #6b8da8;
-  --color-secondary: #1a2428;
-  --color-accent: #8fa8c8;
+  --color-primary: var(--color-season-winter-dark-primary);
+  --color-secondary: var(--color-season-winter-dark-secondary);
+  --color-accent: var(--color-season-winter-dark-accent);
 }
