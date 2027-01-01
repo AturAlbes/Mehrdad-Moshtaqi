@@ -1,16 +1,16 @@
 /*
  * Mehrdad Moshtaqi Website
  * Home Controller
- * Version: 1.0.0
+ * Version: 1.1.0
  *
  * Provides rendering helpers for the Home page sections.
  * All data is loaded from content files and engines. No hardcoded content.
  *
  * Features:
  * - Loads home content from language-specific JSON files via cache.
- * - Renders the hero section with image from Image Engine.
+ * - Renders the hero section with image and video from Image/Video Engine.
  * - Renders the icons section if icons exist.
- * - Renders the carousel with category slides.
+ * - Renders the carousel with category image and video slides.
  * - Renders theme and language switchers.
  * - Uses cached content requests to avoid duplicate fetches.
  * - Safe null handling when content is unavailable.
@@ -19,7 +19,9 @@
 import { getCached } from "../../services/api-client.js";
 import { getState } from "../../core/state-manager.js";
 import { prepareImage } from "../../engines/image/image-engine.js";
+import { load as loadVideo } from "../../engines/video/video-engine.js";
 import { createImageElement } from "../../components/media/image.js";
+import { createVideoElement } from "../../components/media/video.js";
 import { createIcon } from "../../components/shared/ui.js";
 import { createCarousel } from "../../components/carousel/carousel.js";
 import {
@@ -60,13 +62,22 @@ export async function renderHero(container, data, env) {
   const section = document.createElement("section");
   section.className = "home-hero";
 
-  const prepared = await prepareImage("hero", env);
-  if (prepared) {
-    const picture = createImageElement(prepared, {
+  const preparedImage = await prepareImage("hero", env);
+  if (preparedImage) {
+    const picture = createImageElement(preparedImage, {
       alt: data.hero.title || "",
     });
     if (picture) {
       section.appendChild(picture);
+    }
+  }
+
+  const preparedVideo = await loadVideo("hero-video", env);
+  if (preparedVideo) {
+    const videoEl = createVideoElement(preparedVideo);
+    if (videoEl) {
+      videoEl.classList.add("home-hero-video");
+      section.appendChild(videoEl);
     }
   }
 
@@ -149,13 +160,22 @@ export async function renderCarousel(container, data, env) {
     const slide = document.createElement("div");
     slide.className = `home-category-slide home-category-${category.id}`;
 
-    const prepared = await prepareImage(`home-${category.id}`, env);
-    if (prepared) {
-      const picture = createImageElement(prepared, {
+    const preparedImage = await prepareImage(`home-${category.id}`, env);
+    if (preparedImage) {
+      const picture = createImageElement(preparedImage, {
         alt: category.title || "",
       });
       if (picture) {
         slide.appendChild(picture);
+      }
+    }
+
+    const preparedVideo = await loadVideo(`home-${category.id}-video`, env);
+    if (preparedVideo) {
+      const videoEl = createVideoElement(preparedVideo);
+      if (videoEl) {
+        videoEl.classList.add("home-category-video");
+        slide.appendChild(videoEl);
       }
     }
 
