@@ -1,1 +1,34 @@
 
+{
+  "version": "1.0.0",
+  "updatedAt": "2026-12-31T00:00:00Z",
+  "hero": {
+    "title": "For Mehrdad Moshtaqi",
+    "subtitle": "As long as time exists, you will be"
+  },
+  "icons": [],
+  "carousel": {
+    "categories": [
+      {
+        "id": "memorial",
+        "title": "Memorial",
+        "href": "/memorial"
+      },
+      {
+        "id": "arts",
+        "title": "Arts",
+        "href": "/arts"
+      },
+      {
+        "id": "aturpat",
+        "title": "Āturpāt",
+        "href": "/aturpat"
+      },
+      {
+        "id": "extensions",
+        "title": "Extensions",
+        "href": "/extensions"
+      }
+    ]
+  }
+}
