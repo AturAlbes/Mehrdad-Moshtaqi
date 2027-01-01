@@ -1,10 +1,20 @@
 {
-  "version": "1.1.0",
-  "updatedAt": "2026-12-25T00:00:00Z",
+  "version": "1.3.0",
+  "updatedAt": "2026-12-31T00:00:00Z",
   "slots": {
     "hero": {
       "type": "images",
       "path": "/public/media/images",
+      "rotation": {
+        "enabled": true,
+        "refreshThreshold": 5,
+        "timeGapSeconds": 3600,
+        "pattern": "hero-{theme}-{n}"
+      }
+    },
+    "hero-video": {
+      "type": "videos",
+      "path": "/public/media/videos",
       "rotation": {
         "enabled": true,
         "refreshThreshold": 5,
@@ -30,6 +40,86 @@
         "refreshThreshold": 5,
         "timeGapSeconds": 3600,
         "pattern": "home-ambience-{theme}-{n}"
+      }
+    },
+    "home-memorial": {
+      "type": "images",
+      "path": "/public/media/images",
+      "rotation": {
+        "enabled": true,
+        "refreshThreshold": 5,
+        "timeGapSeconds": 3600,
+        "pattern": "home-memorial-{theme}-{n}"
+      }
+    },
+    "home-memorial-video": {
+      "type": "videos",
+      "path": "/public/media/videos",
+      "rotation": {
+        "enabled": true,
+        "refreshThreshold": 5,
+        "timeGapSeconds": 3600,
+        "pattern": "home-memorial-{theme}-{n}"
+      }
+    },
+    "home-arts": {
+      "type": "images",
+      "path": "/public/media/images",
+      "rotation": {
+        "enabled": true,
+        "refreshThreshold": 5,
+        "timeGapSeconds": 3600,
+        "pattern": "home-arts-{theme}-{n}"
+      }
+    },
+    "home-arts-video": {
+      "type": "videos",
+      "path": "/public/media/videos",
+      "rotation": {
+        "enabled": true,
+        "refreshThreshold": 5,
+        "timeGapSeconds": 3600,
+        "pattern": "home-arts-{theme}-{n}"
+      }
+    },
+    "home-aturpat": {
+      "type": "images",
+      "path": "/public/media/images",
+      "rotation": {
+        "enabled": true,
+        "refreshThreshold": 5,
+        "timeGapSeconds": 3600,
+        "pattern": "home-aturpat-{theme}-{n}"
+      }
+    },
+    "home-aturpat-video": {
+      "type": "videos",
+      "path": "/public/media/videos",
+      "rotation": {
+        "enabled": true,
+        "refreshThreshold": 5,
+        "timeGapSeconds": 3600,
+        "pattern": "home-aturpat-{theme}-{n}"
+      }
+    },
+    "home-extensions": {
+      "type": "images",
+      "path": "/public/media/images",
+      "rotation": {
+        "enabled": true,
+        "refreshThreshold": 5,
+        "timeGapSeconds": 3600,
+        "pattern": "home-extensions-{theme}-{n}"
+      }
+    },
+    "home-extensions-video": {
+      "type": "videos",
+      "path": "/public/media/videos",
+      "rotation": {
+        "enabled": true,
+        "refreshThreshold": 5,
+        "timeGapSeconds": 3600,
+        "pattern": "home-extensions-{theme}-{n}"
       }
     }
   }
