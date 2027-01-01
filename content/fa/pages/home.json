@@ -1,1 +1,34 @@
 
+{
+  "version": "1.0.0",
+  "updatedAt": "2026-12-31T00:00:00Z",
+  "hero": {
+    "title": "برای مهرداد مشتاقی",
+    "subtitle": "تا وقتی که زمان هست، تو خواهی بود"
+  },
+  "icons": [],
+  "carousel": {
+    "categories": [
+      {
+        "id": "memorial",
+        "title": "یادبود",
+        "href": "/memorial"
+      },
+      {
+        "id": "arts",
+        "title": "هنرها",
+        "href": "/arts"
+      },
+      {
+        "id": "aturpat",
+        "title": "آتورپات",
+        "href": "/aturpat"
+      },
+      {
+        "id": "extensions",
+        "title": "پیوست‌ها",
+        "href": "/extensions"
+      }
+    ]
+  }
+}
